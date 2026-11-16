@@ -3,7 +3,6 @@ import { computed, onMounted, onUnmounted } from 'vue';
 import {
   BarChart3,
   CheckCircle2,
-  CloudOff,
   Home,
   Landmark,
   LogOut,
@@ -16,6 +15,7 @@ import {
   Sun,
   Target,
   Wallet,
+  WifiOff,
 } from 'lucide-vue-next';
 import AccountsOverviewCard from '@/components/AccountsOverviewCard.vue';
 import AnalyticsView from '@/components/AnalyticsView.vue';
@@ -48,14 +48,24 @@ const NAV_ITEMS: ReadonlyArray<{ id: NavTab; label: string; icon: typeof Home }>
   { id: 'accounts', label: 'Conti', icon: Landmark },
 ];
 
+const isOffline = computed(
+  () => !financeStore.syncStatus.isOnline || financeStore.syncStatus.state === 'offline',
+);
+
+const isSyncingOrPending = computed(
+  () =>
+    !isOffline.value &&
+    (financeStore.syncStatus.state === 'syncing' || financeStore.syncStatus.pendingCount > 0),
+);
+
 const syncLabel = computed(() => {
   const s = financeStore.syncStatus;
-  if (!s.isOnline || s.state === 'offline') {
-    return s.pendingCount > 0 ? `Offline (${s.pendingCount})` : 'Offline';
+  if (isOffline.value) {
+    return s.pendingCount > 0 ? `Offline · ${s.pendingCount} in coda` : 'Offline';
   }
-  if (s.state === 'syncing') return 'Sincronizzo...';
-  if (s.pendingCount > 0) return `In coda (${s.pendingCount})`;
-  if (s.failedCount > 0) return `Errore (${s.failedCount})`;
+  if (isSyncingOrPending.value) {
+    return 'Sincronizzazione...';
+  }
   return 'Sincronizzato';
 });
 
@@ -66,7 +76,7 @@ function isInputFocused(target: EventTarget | null): boolean {
 }
 
 function handleGlobalKeydown(e: KeyboardEvent): void {
-  if (!authStore.isAuthenticated) return;
+  if (!authStore.isAuthenticated || e.defaultPrevented) return;
 
   if (e.key === 'Escape') {
     uiStore.closeAllModals();
@@ -215,16 +225,26 @@ function selectNavTab(tab: NavTab): void {
         <div class="flex items-center justify-between gap-1 px-1">
           <button
             type="button"
-            class="tactile-btn h-9 px-2.5 rounded-xl text-[11px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] inline-flex items-center gap-1.5"
+            class="tactile-btn h-9 px-2.5 rounded-xl text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors"
+            :class="
+              isOffline
+                ? 'bg-[#E11D48]/10 text-[#E11D48] dark:text-rose-500 font-semibold'
+                : isSyncingOrPending
+                  ? 'bg-[#D97706]/10 text-[#D97706] dark:text-amber-500 font-semibold'
+                  : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+            "
             @click="syncEngine.syncAll()"
           >
-            <CloudOff v-if="!financeStore.syncStatus.isOnline" class="h-3.5 w-3.5 text-[#D97706]" />
-            <RefreshCw
-              v-else-if="financeStore.syncStatus.state === 'syncing'"
-              class="h-3.5 w-3.5 animate-spin text-[#0066FF]"
+            <WifiOff
+              v-if="isOffline"
+              class="h-3.5 w-3.5 text-[#E11D48] dark:text-rose-500 shrink-0"
             />
-            <CheckCircle2 v-else class="h-3.5 w-3.5 text-[#0D9488]" />
-            <span>{{ syncLabel }}</span>
+            <RefreshCw
+              v-else-if="isSyncingOrPending"
+              class="h-3.5 w-3.5 animate-spin text-[#D97706] dark:text-amber-500 shrink-0"
+            />
+            <CheckCircle2 v-else class="h-3.5 w-3.5 text-[#0D9488] shrink-0" />
+            <span class="truncate">{{ syncLabel }}</span>
           </button>
 
           <div class="flex items-center gap-1">
@@ -312,32 +332,32 @@ function selectNavTab(tab: NavTab): void {
     <div class="flex-1 min-w-0 flex flex-col">
       <!-- Mobile & iPad Top Glass Header (< 1200px) -->
       <header
-        class="sticky top-0 z-30 xl:hidden liquid-glass border-x-0 border-t-0 rounded-none px-4 sm:px-6"
+        class="sticky top-0 z-30 xl:hidden liquid-glass border-x-0 border-t-0 rounded-none px-3.5 sm:px-6"
         style="padding-top: env(safe-area-inset-top);"
       >
-        <div class="h-14 flex items-center justify-between gap-3">
-          <div class="flex items-center gap-2.5">
+        <div class="h-14 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
             <button
               type="button"
               aria-label="Apri menu"
-              class="hidden md:flex h-11 w-11 rounded-full items-center justify-center text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)]"
+              class="hidden md:flex h-11 w-11 rounded-full items-center justify-center text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] shrink-0"
               @click="uiStore.isIpadSidebarOpen = true"
             >
               <Menu class="h-5 w-5" />
             </button>
-            <div class="h-8 w-8 rounded-xl bg-[#0066FF] text-white flex items-center justify-center md:hidden">
+            <div class="h-8 w-8 rounded-xl bg-[#0066FF] text-white flex items-center justify-center md:hidden shrink-0">
               <Wallet class="h-4 w-4" />
             </div>
-            <span class="font-bold text-base tracking-tight text-[var(--ink-primary)]">
+            <span class="font-bold text-base tracking-tight text-[var(--ink-primary)] truncate">
               {{ NAV_ITEMS.find((n) => n.id === uiStore.activeTab)?.label || 'PocketExpense' }}
             </span>
           </div>
 
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               aria-label="Cerca"
-              class="tactile-btn h-11 w-11 md:w-auto md:px-3.5 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center gap-2 text-xs font-medium text-[var(--ink-secondary)]"
+              class="tactile-btn h-11 w-11 md:w-auto md:px-3.5 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center gap-2 text-xs font-medium text-[var(--ink-secondary)] shrink-0"
               @click="uiStore.isCommandPaletteOpen = true"
             >
               <Search class="h-4 w-4" />
@@ -347,22 +367,32 @@ function selectNavTab(tab: NavTab): void {
             <button
               type="button"
               aria-label="Sincronizza"
-              class="tactile-btn h-11 px-3 rounded-full bg-[var(--surface-subtle)] flex items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)]"
+              class="tactile-btn h-11 px-2.5 sm:px-3 rounded-full flex items-center gap-1.5 text-[11px] sm:text-xs font-medium shrink-0 transition-colors"
+              :class="
+                isOffline
+                  ? 'bg-[#E11D48]/10 text-[#E11D48] dark:text-rose-500 font-semibold'
+                  : isSyncingOrPending
+                    ? 'bg-[#D97706]/10 text-[#D97706] dark:text-amber-500 font-semibold'
+                    : 'bg-[var(--surface-subtle)] text-[var(--ink-secondary)]'
+              "
               @click="syncEngine.syncAll()"
             >
-              <CloudOff v-if="!financeStore.syncStatus.isOnline" class="h-3.5 w-3.5 text-[#D97706]" />
-              <RefreshCw
-                v-else-if="financeStore.syncStatus.state === 'syncing'"
-                class="h-3.5 w-3.5 animate-spin text-[#0066FF]"
+              <WifiOff
+                v-if="isOffline"
+                class="h-3.5 w-3.5 text-[#E11D48] dark:text-rose-500 shrink-0"
               />
-              <CheckCircle2 v-else class="h-3.5 w-3.5 text-[#0D9488]" />
-              <span class="hidden sm:inline">{{ syncLabel }}</span>
+              <RefreshCw
+                v-else-if="isSyncingOrPending"
+                class="h-3.5 w-3.5 animate-spin text-[#D97706] dark:text-amber-500 shrink-0"
+              />
+              <CheckCircle2 v-else class="h-3.5 w-3.5 text-[#0D9488] shrink-0" />
+              <span class="whitespace-nowrap">{{ syncLabel }}</span>
             </button>
 
             <button
               type="button"
               aria-label="Cambia tema"
-              class="tactile-btn h-11 w-11 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-primary)]"
+              class="tactile-btn h-11 w-11 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-primary)] shrink-0"
               @click="uiStore.cycleThemeMode()"
             >
               <Sun v-if="uiStore.isDark" class="h-4 w-4" />
@@ -372,7 +402,7 @@ function selectNavTab(tab: NavTab): void {
             <button
               type="button"
               aria-label="Esci"
-              class="tactile-btn h-11 w-11 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-muted)] hover:text-[#E11D48] md:hidden"
+              class="tactile-btn h-11 w-11 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-muted)] hover:text-[#E11D48] md:hidden shrink-0"
               @click="authStore.logout()"
             >
               <LogOut class="h-4 w-4" />

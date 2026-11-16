@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { Delete, Paperclip, X } from 'lucide-vue-next';
+import GlassSelect, { type GlassSelectOption } from '@/components/ui/GlassSelect.vue';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
 import type { TransactionType } from '@/types/models';
@@ -32,6 +33,35 @@ const availableCategories = computed(() => {
   const targetType = txType.value === 'income' ? 'income' : 'expense';
   return financeStore.categories.filter((c) => c.type === targetType);
 });
+
+const accountOptions = computed<GlassSelectOption[]>(() =>
+  financeStore.activeAccounts.map((acc) => ({
+    value: acc.id,
+    label: acc.name,
+    colorDot: acc.color || '#0066FF',
+    badge: formatCentsToEUR(financeStore.accountBalancesCents.get(acc.id) ?? 0),
+  })),
+);
+
+const toAccountOptions = computed<GlassSelectOption[]>(() =>
+  financeStore.activeAccounts
+    .filter((a) => a.id !== accountId.value)
+    .map((acc) => ({
+      value: acc.id,
+      label: acc.name,
+      colorDot: acc.color || '#0066FF',
+      badge: formatCentsToEUR(financeStore.accountBalancesCents.get(acc.id) ?? 0),
+    })),
+);
+
+const categoryOptions = computed<GlassSelectOption[]>(() =>
+  availableCategories.value.map((cat) => ({
+    value: cat.id,
+    label: cat.name,
+    icon: resolveCategoryIcon(cat.icon),
+    colorDot: cat.color || '#0066FF',
+  })),
+);
 
 const mobileCents = computed<number | null>(() => {
   if (!keypadRaw.value) return null;
@@ -213,7 +243,7 @@ const keypadDisplay = computed(() => {
     >
       <!-- iPhone / Mobile Bottom Sheet (< 768px) -->
       <div
-        class="md:hidden w-full liquid-glass rounded-t-3xl px-4 pt-3 shadow-2xl max-h-[92dvh] overflow-y-auto"
+        class="md:hidden w-full liquid-glass rounded-t-3xl px-4 pt-3 max-h-[92dvh] overflow-y-auto"
         style="padding-bottom: max(1rem, env(safe-area-inset-bottom));"
       >
         <div class="mx-auto w-10 h-1 rounded-full bg-[var(--ink-muted)]/35 mb-3" />
@@ -282,30 +312,22 @@ const keypadDisplay = computed(() => {
 
         <!-- Account + Note Compact Row -->
         <div class="grid grid-cols-2 gap-2 mt-2">
-          <select
+          <GlassSelect
             v-model="accountId"
+            :options="accountOptions"
+            size="sm"
             aria-label="Conto"
-            class="h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-medium text-[var(--ink-primary)]"
-          >
-            <option v-for="acc in financeStore.activeAccounts" :key="acc.id" :value="acc.id">
-              {{ acc.name }}
-            </option>
-          </select>
+            :min-popover-width="220"
+          />
 
-          <select
+          <GlassSelect
             v-if="txType === 'transfer'"
             v-model="toAccountId"
+            :options="toAccountOptions"
+            size="sm"
             aria-label="Conto di destinazione"
-            class="h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-medium text-[var(--ink-primary)]"
-          >
-            <option
-              v-for="acc in financeStore.activeAccounts.filter((a) => a.id !== accountId)"
-              :key="acc.id"
-              :value="acc.id"
-            >
-              → {{ acc.name }}
-            </option>
-          </select>
+            :min-popover-width="220"
+          />
 
           <input
             v-else
@@ -390,7 +412,7 @@ const keypadDisplay = computed(() => {
 
       <!-- Mac / iPad Centered Liquid Glass Modal (>= 768px) -->
       <form
-        class="hidden md:flex flex-col w-full max-w-[440px] liquid-glass rounded-2xl p-6 shadow-2xl space-y-4"
+        class="hidden md:flex flex-col w-full max-w-[440px] liquid-glass rounded-2xl p-6 space-y-4"
         @submit.prevent="handleSubmit"
       >
         <div class="flex items-center justify-between">
@@ -456,23 +478,12 @@ const keypadDisplay = computed(() => {
           <label class="block text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] mb-1.5">
             Categoria
           </label>
-          <div class="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto pr-0.5">
-            <button
-              v-for="cat in availableCategories"
-              :key="cat.id"
-              type="button"
-              class="tactile-btn h-10 px-3 rounded-xl text-xs font-medium flex items-center gap-2 border text-left"
-              :class="
-                categoryId === cat.id
-                  ? 'bg-[#0066FF] text-white border-[#0066FF]'
-                  : 'bg-[var(--card-surface)] text-[var(--ink-primary)] border-[var(--card-border)]'
-              "
-              @click="categoryId = cat.id"
-            >
-              <component :is="resolveCategoryIcon(cat.icon)" class="h-3.5 w-3.5 shrink-0" />
-              <span class="truncate">{{ cat.name }}</span>
-            </button>
-          </div>
+          <GlassSelect
+            v-model="categoryId"
+            :options="categoryOptions"
+            size="sm"
+            aria-label="Categoria"
+          />
         </div>
 
         <!-- Accounts & Date -->
@@ -481,32 +492,26 @@ const keypadDisplay = computed(() => {
             <label class="block text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] mb-1">
               {{ txType === 'transfer' ? 'Da conto' : 'Conto' }}
             </label>
-            <select
+            <GlassSelect
               v-model="accountId"
-              class="w-full h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-medium text-[var(--ink-primary)]"
-            >
-              <option v-for="acc in financeStore.activeAccounts" :key="acc.id" :value="acc.id">
-                {{ acc.name }}
-              </option>
-            </select>
+              :options="accountOptions"
+              size="sm"
+              :aria-label="txType === 'transfer' ? 'Da conto' : 'Conto'"
+              :min-popover-width="220"
+            />
           </div>
 
           <div v-if="txType === 'transfer'">
             <label class="block text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] mb-1">
               A conto
             </label>
-            <select
+            <GlassSelect
               v-model="toAccountId"
-              class="w-full h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-medium text-[var(--ink-primary)]"
-            >
-              <option
-                v-for="acc in financeStore.activeAccounts.filter((a) => a.id !== accountId)"
-                :key="acc.id"
-                :value="acc.id"
-              >
-                {{ acc.name }}
-              </option>
-            </select>
+              :options="toAccountOptions"
+              size="sm"
+              aria-label="A conto"
+              :min-popover-width="220"
+            />
           </div>
 
           <div v-else>

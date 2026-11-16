@@ -47,8 +47,16 @@ class SyncEngine {
   private lastSyncedAt: string | null = null;
   private lastError: string | null = null;
 
+  constructor() {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', this.boundOnline);
+      window.addEventListener('offline', this.boundOffline);
+    }
+  }
+
   private boundOnline = () => {
     this.state = 'idle';
+    void this.emitStatus(false);
     void this.syncAll();
   };
 
@@ -77,12 +85,14 @@ class SyncEngine {
       (item) => item.status === 'pending' || item.status === 'syncing',
     ).length;
     const failedCount = allOutbox.filter((item) => item.status === 'failed').length;
+    const navigatorOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+    const isOnline = navigatorOnline && this.state !== 'offline';
 
     return {
-      state: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : this.state,
+      state: !isOnline ? 'offline' : this.state,
       pendingCount,
       failedCount,
-      isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
+      isOnline,
       lastSyncedAt: this.lastSyncedAt,
       lastError: this.lastError,
     };
@@ -216,7 +226,7 @@ class SyncEngine {
       return this.flushPromise;
     }
 
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    if ((typeof navigator !== 'undefined' && !navigator.onLine) || this.state === 'offline') {
       this.state = 'offline';
       await this.emitStatus(false);
       return;
@@ -341,7 +351,7 @@ class SyncEngine {
 
   async pullIncrementalChanges(): Promise<void> {
     if (this.isPulling) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    if ((typeof navigator !== 'undefined' && !navigator.onLine) || this.state === 'offline') {
       this.state = 'offline';
       await this.emitStatus(false);
       return;
@@ -459,6 +469,9 @@ class SyncEngine {
   }
 
   async syncAll(): Promise<void> {
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      this.state = 'idle';
+    }
     await this.flushOutbox();
     await this.runDueRecurringRules();
     await this.pullIncrementalChanges();
@@ -471,8 +484,6 @@ class SyncEngine {
     this.realtimeActive = true;
 
     if (typeof window !== 'undefined') {
-      window.addEventListener('online', this.boundOnline);
-      window.addEventListener('offline', this.boundOffline);
       document.addEventListener('visibilitychange', this.boundVisibility);
     }
 
@@ -519,8 +530,6 @@ class SyncEngine {
     this.realtimeActive = false;
 
     if (typeof window !== 'undefined') {
-      window.removeEventListener('online', this.boundOnline);
-      window.removeEventListener('offline', this.boundOffline);
       document.removeEventListener('visibilitychange', this.boundVisibility);
     }
 

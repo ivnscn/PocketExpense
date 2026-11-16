@@ -4,11 +4,11 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
-  ChevronDown,
   Target,
   TrendingDown,
   TrendingUp,
 } from 'lucide-vue-next';
+import GlassSelect, { type GlassSelectOption } from '@/components/ui/GlassSelect.vue';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
 import { formatCentsToEUR, formatHeroBalance } from '@/utils/currency';
@@ -23,6 +23,28 @@ const heroParts = computed(() =>
 const monthlyDelta = computed(() => financeStore.currentMonthStats.netDeltaCents);
 const isPositiveDelta = computed(() => monthlyDelta.value >= 0);
 
+const totalActiveBalanceCents = computed(() => {
+  let total = 0;
+  for (const acc of financeStore.activeAccounts) {
+    total += financeStore.accountBalancesCents.get(acc.id) ?? 0;
+  }
+  return total;
+});
+
+const accountOptions = computed<GlassSelectOption[]>(() => [
+  {
+    value: 'all',
+    label: 'Tutti i conti',
+    badge: formatCentsToEUR(totalActiveBalanceCents.value),
+  },
+  ...financeStore.activeAccounts.map((acc) => ({
+    value: acc.id,
+    label: acc.name,
+    colorDot: acc.color || '#0066FF',
+    badge: formatCentsToEUR(financeStore.accountBalancesCents.get(acc.id) ?? 0),
+  })),
+]);
+
 const selectedAccountLabel = computed(() => {
   if (uiStore.selectedAccountId === 'all') return 'Tutti i conti';
   return financeStore.accountById.get(uiStore.selectedAccountId)?.name ?? 'Conto';
@@ -33,23 +55,13 @@ const selectedAccountLabel = computed(() => {
   <section class="fintech-card rounded-3xl p-5 sm:p-6 flex flex-col justify-between">
     <!-- Top Account Selector Pill -->
     <div class="flex items-center justify-between gap-3 mb-5">
-      <div class="relative inline-flex items-center">
-        <select
-          v-model="uiStore.selectedAccountId"
-          aria-label="Seleziona conto"
-          class="appearance-none h-9 pl-3.5 pr-8 rounded-full text-xs font-semibold bg-[var(--surface-subtle)] text-[var(--ink-primary)] border border-[var(--card-border)] cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#0066FF]"
-        >
-          <option value="all">Tutti i conti</option>
-          <option
-            v-for="acc in financeStore.activeAccounts"
-            :key="acc.id"
-            :value="acc.id"
-          >
-            {{ acc.name }}
-          </option>
-        </select>
-        <ChevronDown class="h-3.5 w-3.5 text-[var(--ink-muted)] pointer-events-none absolute right-2.5" />
-      </div>
+      <GlassSelect
+        v-model="uiStore.selectedAccountId"
+        :options="accountOptions"
+        variant="pill"
+        aria-label="Seleziona conto"
+        :min-popover-width="240"
+      />
 
       <span class="text-xs font-medium text-[var(--ink-muted)] truncate">
         {{ selectedAccountLabel }}

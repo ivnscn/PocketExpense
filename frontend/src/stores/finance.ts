@@ -733,6 +733,7 @@ export const useFinanceStore = defineStore('finance', () => {
     name: string;
     type: AccountType;
     initialBalanceCents: number;
+    currency?: SupportedCurrency;
     color: string;
   }): Promise<Account> {
     const uid = pb.authStore.record?.id;
@@ -746,7 +747,7 @@ export const useFinanceStore = defineStore('finance', () => {
       name: input.name.trim().slice(0, 60),
       type: input.type,
       initial_balance: Math.trunc(input.initialBalanceCents),
-      currency: 'EUR',
+      currency: input.currency || 'EUR',
       color: input.color || '#0066FF',
       archived: false,
       created: nowIso,
@@ -780,6 +781,7 @@ export const useFinanceStore = defineStore('finance', () => {
       name: string;
       type: AccountType;
       initialBalanceCents: number;
+      currency?: SupportedCurrency;
       color: string;
       archived?: boolean;
     },
@@ -793,6 +795,7 @@ export const useFinanceStore = defineStore('finance', () => {
       name: input.name.trim().slice(0, 60),
       type: input.type,
       initial_balance: Math.trunc(input.initialBalanceCents),
+      currency: input.currency || existing.currency || 'EUR',
       color: input.color || existing.color || '#0066FF',
       archived: input.archived ?? existing.archived,
       updated: nowIso,
@@ -807,6 +810,7 @@ export const useFinanceStore = defineStore('finance', () => {
         name: updated.name,
         type: updated.type,
         initial_balance: updated.initial_balance,
+        currency: updated.currency,
         color: updated.color,
         archived: updated.archived,
       },

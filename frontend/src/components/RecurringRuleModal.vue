@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { Trash2, X } from 'lucide-vue-next';
+import GlassSelect, { type GlassSelectOption } from '@/components/ui/GlassSelect.vue';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
 import type {
@@ -18,6 +19,7 @@ import {
   parseCurrencyInputToCents,
   parseExchangeRateToMicros,
 } from '@/utils/currency';
+import { resolveCategoryIcon } from '@/utils/icons';
 
 const financeStore = useFinanceStore();
 const uiStore = useUiStore();
@@ -57,6 +59,38 @@ const derivedType = computed<RecurringRuleType>(() =>
 
 const availableCategories = computed(() =>
   financeStore.categories.filter((c) => c.type === derivedType.value),
+);
+
+const currencyOptions: ReadonlyArray<GlassSelectOption<SupportedCurrency>> = [
+  { value: 'EUR', label: 'EUR (€)', badge: '€' },
+  { value: 'USD', label: 'USD ($)', badge: '$' },
+  { value: 'GBP', label: 'GBP (£)', badge: '£' },
+  { value: 'CHF', label: 'CHF', badge: 'CHF' },
+];
+
+const frequencyOptions: ReadonlyArray<GlassSelectOption<RecurringFrequency>> = [
+  { value: 'weekly', label: 'Settimanale' },
+  { value: 'monthly', label: 'Mensile' },
+  { value: 'quarterly', label: 'Trimestrale' },
+  { value: 'yearly', label: 'Annuale' },
+];
+
+const accountOptions = computed<GlassSelectOption[]>(() =>
+  financeStore.activeAccounts.map((acc) => ({
+    value: acc.id,
+    label: acc.name,
+    colorDot: acc.color || '#0066FF',
+    badge: (acc.currency || 'EUR').toUpperCase(),
+  })),
+);
+
+const categoryOptions = computed<GlassSelectOption[]>(() =>
+  availableCategories.value.map((cat) => ({
+    value: cat.id,
+    label: cat.name,
+    icon: resolveCategoryIcon(cat.icon),
+    colorDot: cat.color || '#0066FF',
+  })),
 );
 
 const selectedAccountCurrency = computed<string>(
@@ -253,7 +287,7 @@ async function handleDeleteRule(): Promise<void> {
       @click.self="uiStore.closeRecurringModal()"
     >
       <form
-        class="w-full md:max-w-[480px] max-h-[92dvh] overflow-y-auto liquid-glass rounded-t-3xl md:rounded-2xl p-6 space-y-4 shadow-2xl"
+        class="w-full md:max-w-[480px] max-h-[92dvh] overflow-y-auto liquid-glass rounded-t-3xl md:rounded-2xl p-6 space-y-4"
         style="padding-bottom: max(1.5rem, env(safe-area-inset-bottom));"
         @submit.prevent="submitForm"
       >
@@ -321,15 +355,12 @@ async function handleDeleteRule(): Promise<void> {
           </div>
           <div>
             <label class="block text-xs font-semibold text-[var(--ink-muted)] mb-1">Valuta</label>
-            <select
+            <GlassSelect
               v-model="currency"
-              class="w-full h-11 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-sm font-semibold text-[var(--ink-primary)]"
-            >
-              <option value="EUR">EUR (€)</option>
-              <option value="USD">USD ($)</option>
-              <option value="GBP">GBP (£)</option>
-              <option value="CHF">CHF</option>
-            </select>
+              :options="currencyOptions"
+              aria-label="Valuta"
+              :min-popover-width="150"
+            />
           </div>
         </div>
 
@@ -367,25 +398,21 @@ async function handleDeleteRule(): Promise<void> {
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="block text-xs font-semibold text-[var(--ink-muted)] mb-1">Conto</label>
-            <select
+            <GlassSelect
               v-model="accountId"
-              class="w-full h-11 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-sm text-[var(--ink-primary)]"
-            >
-              <option v-for="acc in financeStore.activeAccounts" :key="acc.id" :value="acc.id">
-                {{ acc.name }}
-              </option>
-            </select>
+              :options="accountOptions"
+              aria-label="Conto"
+              :min-popover-width="210"
+            />
           </div>
           <div>
             <label class="block text-xs font-semibold text-[var(--ink-muted)] mb-1">Categoria</label>
-            <select
+            <GlassSelect
               v-model="categoryId"
-              class="w-full h-11 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-sm text-[var(--ink-primary)]"
-            >
-              <option v-for="cat in availableCategories" :key="cat.id" :value="cat.id">
-                {{ cat.name }}
-              </option>
-            </select>
+              :options="categoryOptions"
+              aria-label="Categoria"
+              :min-popover-width="210"
+            />
           </div>
         </div>
 
@@ -393,15 +420,12 @@ async function handleDeleteRule(): Promise<void> {
         <div class="grid grid-cols-3 gap-2.5">
           <div>
             <label class="block text-xs font-semibold text-[var(--ink-muted)] mb-1">Frequenza</label>
-            <select
+            <GlassSelect
               v-model="frequency"
-              class="w-full h-11 px-2.5 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-sm text-[var(--ink-primary)]"
-            >
-              <option value="weekly">Settimanale</option>
-              <option value="monthly">Mensile</option>
-              <option value="quarterly">Trimestrale</option>
-              <option value="yearly">Annuale</option>
-            </select>
+              :options="frequencyOptions"
+              aria-label="Frequenza"
+              :min-popover-width="170"
+            />
           </div>
           <div>
             <label class="block text-xs font-semibold text-[var(--ink-muted)] mb-1">Giorno (1-31)</label>

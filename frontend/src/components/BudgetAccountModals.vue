@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { Trash2, X } from 'lucide-vue-next';
+import { CreditCard, Landmark, PiggyBank, Trash2, Wallet, X } from 'lucide-vue-next';
+import GlassSelect, { type GlassSelectOption } from '@/components/ui/GlassSelect.vue';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
-import type { AccountType, BudgetPeriod } from '@/types/models';
+import type { AccountType, BudgetPeriod, SupportedCurrency } from '@/types/models';
 import { formatCentsToInputString, parseCurrencyInputToCents } from '@/utils/currency';
+import { resolveCategoryIcon } from '@/utils/icons';
 
 const financeStore = useFinanceStore();
 const uiStore = useUiStore();
@@ -18,6 +20,20 @@ const budgetError = ref<string | null>(null);
 const expenseCategories = computed(() =>
   financeStore.categories.filter((c) => c.type === 'expense'),
 );
+
+const budgetCategoryOptions = computed<GlassSelectOption[]>(() =>
+  expenseCategories.value.map((cat) => ({
+    value: cat.id,
+    label: cat.name,
+    icon: resolveCategoryIcon(cat.icon),
+    colorDot: cat.color || '#0066FF',
+  })),
+);
+
+const budgetPeriodOptions: ReadonlyArray<GlassSelectOption<BudgetPeriod>> = [
+  { value: 'monthly', label: 'Mensile' },
+  { value: 'weekly', label: 'Settimanale' },
+];
 
 const editingBudget = computed(() =>
   uiStore.editingBudgetId
@@ -77,11 +93,32 @@ async function handleDeleteEditingBudget(): Promise<void> {
 // Account form
 const accountName = ref('');
 const accountType = ref<AccountType>('checking');
+const accountCurrency = ref<SupportedCurrency>('EUR');
 const accountInitialInput = ref('0,00');
 const accountColor = ref('#0066FF');
 const accountError = ref<string | null>(null);
 
 const ACCOUNT_COLORS = ['#0066FF', '#0D9488', '#D97706', '#0284C7', '#E11D48', '#111827'];
+
+const accountTypeOptions: ReadonlyArray<GlassSelectOption<AccountType>> = [
+  { value: 'checking', label: 'Conto corrente', icon: Landmark },
+  { value: 'card', label: 'Carta', icon: CreditCard },
+  { value: 'cash', label: 'Contanti', icon: Wallet },
+  { value: 'savings', label: 'Risparmi', icon: PiggyBank },
+];
+
+const currencyOptions: ReadonlyArray<GlassSelectOption<SupportedCurrency>> = [
+  { value: 'EUR', label: 'EUR (€)', badge: '€' },
+  { value: 'USD', label: 'USD ($)', badge: '$' },
+  { value: 'GBP', label: 'GBP (£)', badge: '£' },
+  { value: 'CHF', label: 'CHF', badge: 'CHF' },
+];
+
+function normalizeSupportedCurrency(val?: string): SupportedCurrency {
+  const upper = (val || 'EUR').toUpperCase();
+  if (upper === 'USD' || upper === 'GBP' || upper === 'CHF') return upper;
+  return 'EUR';
+}
 
 const editingAccount = computed(() =>
   uiStore.editingAccountId
@@ -97,6 +134,7 @@ watch(
       if (editingAccount.value) {
         accountName.value = editingAccount.value.name;
         accountType.value = editingAccount.value.type;
+        accountCurrency.value = normalizeSupportedCurrency(editingAccount.value.currency);
         accountInitialInput.value = formatCentsToInputString(
           editingAccount.value.initial_balance,
         );
@@ -104,6 +142,7 @@ watch(
       } else {
         accountName.value = '';
         accountType.value = 'checking';
+        accountCurrency.value = 'EUR';
         accountInitialInput.value = '0,00';
         accountColor.value = '#0066FF';
       }
@@ -133,6 +172,7 @@ async function submitAccount(): Promise<void> {
       name: accountName.value,
       type: accountType.value,
       initialBalanceCents: cents,
+      currency: accountCurrency.value,
       color: accountColor.value,
     });
   } else {
@@ -140,6 +180,7 @@ async function submitAccount(): Promise<void> {
       name: accountName.value,
       type: accountType.value,
       initialBalanceCents: cents,
+      currency: accountCurrency.value,
       color: accountColor.value,
     });
   }
@@ -156,7 +197,7 @@ async function submitAccount(): Promise<void> {
       @click.self="closeBudgetModal()"
     >
       <form
-        class="w-full md:max-w-[420px] liquid-glass rounded-t-3xl md:rounded-2xl p-6 space-y-4 shadow-2xl"
+        class="w-full md:max-w-[420px] liquid-glass rounded-t-3xl md:rounded-2xl p-6 space-y-4"
         style="padding-bottom: max(1.5rem, env(safe-area-inset-bottom));"
         @submit.prevent="submitBudget"
       >
@@ -176,14 +217,11 @@ async function submitAccount(): Promise<void> {
 
         <div>
           <label class="block text-xs font-semibold text-[var(--ink-muted)] mb-1">Categoria</label>
-          <select
+          <GlassSelect
             v-model="budgetCategoryId"
-            class="w-full h-11 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-sm text-[var(--ink-primary)]"
-          >
-            <option v-for="cat in expenseCategories" :key="cat.id" :value="cat.id">
-              {{ cat.name }}
-            </option>
-          </select>
+            :options="budgetCategoryOptions"
+            aria-label="Categoria"
+          />
         </div>
 
         <div class="grid grid-cols-2 gap-3">
@@ -199,13 +237,12 @@ async function submitAccount(): Promise<void> {
           </div>
           <div>
             <label class="block text-xs font-semibold text-[var(--ink-muted)] mb-1">Periodo</label>
-            <select
+            <GlassSelect
               v-model="budgetPeriod"
-              class="w-full h-11 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-sm text-[var(--ink-primary)]"
-            >
-              <option value="monthly">Mensile</option>
-              <option value="weekly">Settimanale</option>
-            </select>
+              :options="budgetPeriodOptions"
+              aria-label="Periodo"
+              :min-popover-width="160"
+            />
           </div>
         </div>
 
@@ -240,7 +277,7 @@ async function submitAccount(): Promise<void> {
       @click.self="closeAccountModal()"
     >
       <form
-        class="w-full md:max-w-[420px] liquid-glass rounded-t-3xl md:rounded-2xl p-6 space-y-4 shadow-2xl"
+        class="w-full md:max-w-[420px] liquid-glass rounded-t-3xl md:rounded-2xl p-6 space-y-4"
         style="padding-bottom: max(1.5rem, env(safe-area-inset-bottom));"
         @submit.prevent="submitAccount"
       >
@@ -268,27 +305,35 @@ async function submitAccount(): Promise<void> {
           />
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-semibold text-[var(--ink-muted)] mb-1">Tipo</label>
-            <select
-              v-model="accountType"
-              class="w-full h-11 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-sm text-[var(--ink-primary)]"
-            >
-              <option value="checking">Conto corrente</option>
-              <option value="card">Carta</option>
-              <option value="cash">Contanti</option>
-              <option value="savings">Risparmi</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-xs font-semibold text-[var(--ink-muted)] mb-1">Saldo iniziale (€)</label>
+        <div>
+          <label class="block text-xs font-semibold text-[var(--ink-muted)] mb-1">Tipo</label>
+          <GlassSelect
+            v-model="accountType"
+            :options="accountTypeOptions"
+            aria-label="Tipo conto"
+          />
+        </div>
+
+        <div class="grid grid-cols-3 gap-3">
+          <div class="col-span-2">
+            <label class="block text-xs font-semibold text-[var(--ink-muted)] mb-1">
+              Saldo iniziale ({{ accountCurrency }})
+            </label>
             <input
               v-model="accountInitialInput"
               type="text"
               inputmode="decimal"
               placeholder="0,00"
               class="w-full h-11 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-sm tabular-nums text-[var(--ink-primary)]"
+            />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-[var(--ink-muted)] mb-1">Valuta</label>
+            <GlassSelect
+              v-model="accountCurrency"
+              :options="currencyOptions"
+              aria-label="Valuta conto"
+              :min-popover-width="150"
             />
           </div>
         </div>
