@@ -17,6 +17,7 @@ import {
   Wallet,
 } from 'lucide-vue-next';
 import AccountsOverviewCard from '@/components/AccountsOverviewCard.vue';
+import AnalyticsView from '@/components/AnalyticsView.vue';
 import AuthView from '@/components/AuthView.vue';
 import BudgetAccountModals from '@/components/BudgetAccountModals.vue';
 import BudgetProgressCard from '@/components/BudgetProgressCard.vue';
@@ -24,6 +25,7 @@ import CashflowChartCard from '@/components/CashflowChartCard.vue';
 import CommandPaletteModal from '@/components/CommandPaletteModal.vue';
 import HeroBalanceCard from '@/components/HeroBalanceCard.vue';
 import QuickTransactionModal from '@/components/QuickTransactionModal.vue';
+import ReceiptPreviewModal from '@/components/ReceiptPreviewModal.vue';
 import TransactionFeedCard from '@/components/TransactionFeedCard.vue';
 import { syncEngine } from '@/services/syncEngine';
 import { useAuthStore } from '@/stores/auth';
@@ -108,7 +110,7 @@ function selectNavTab(tab: NavTab): void {
   <div v-else class="min-h-dvh w-full flex">
     <!-- Mac Persistent Liquid Glass Sidebar (>= 1200px) -->
     <aside
-      class="hidden min-[1200px]:flex flex-col justify-between w-[240px] shrink-0 sticky top-0 h-dvh p-4 border-r border-[var(--card-border)] liquid-glass rounded-none"
+      class="hidden xl:flex flex-col justify-between w-[240px] shrink-0 sticky top-0 h-dvh p-4 border-r border-[var(--card-border)] liquid-glass rounded-none"
     >
       <div class="space-y-6">
         <div class="flex items-center justify-between px-2 pt-1">
@@ -248,7 +250,7 @@ function selectNavTab(tab: NavTab): void {
     <Teleport to="body">
       <div
         v-if="uiStore.isIpadSidebarOpen"
-        class="fixed inset-0 z-40 hidden md:flex min-[1200px]:hidden bg-black/40 backdrop-blur-xs"
+        class="fixed inset-0 z-40 hidden md:flex xl:hidden bg-black/40 backdrop-blur-xs"
         @click.self="uiStore.isIpadSidebarOpen = false"
       >
         <aside class="w-64 h-full liquid-glass p-4 flex flex-col justify-between rounded-r-3xl">
@@ -306,7 +308,7 @@ function selectNavTab(tab: NavTab): void {
     <div class="flex-1 min-w-0 flex flex-col">
       <!-- Mobile & iPad Top Glass Header (< 1200px) -->
       <header
-        class="sticky top-0 z-30 min-[1200px]:hidden liquid-glass border-x-0 border-t-0 rounded-none px-4 sm:px-6"
+        class="sticky top-0 z-30 xl:hidden liquid-glass border-x-0 border-t-0 rounded-none px-4 sm:px-6"
         style="padding-top: env(safe-area-inset-top);"
       >
         <div class="h-14 flex items-center justify-between gap-3">
@@ -377,54 +379,25 @@ function selectNavTab(tab: NavTab): void {
 
       <!-- Responsive Dashboard / Tab Views -->
       <main
-        class="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 min-[1200px]:px-8 py-5 sm:py-6 pb-28 md:pb-8"
+        class="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 xl:px-8 py-5 sm:py-6 pb-28 md:pb-8"
       >
-        <!-- HOME TAB: Adaptive Bento (Mac 12-col, iPad 2-col, iPhone 1-col) -->
-        <div v-if="uiStore.activeTab === 'home'">
-          <!-- Mac Bento (>= 1200px) -->
-          <div class="hidden min-[1200px]:grid grid-cols-12 gap-5 items-start">
-            <div class="col-span-5 space-y-5">
-              <HeroBalanceCard />
-              <BudgetProgressCard />
-            </div>
-            <div class="col-span-7 space-y-5">
-              <CashflowChartCard />
-              <TransactionFeedCard />
-            </div>
-          </div>
-
-          <!-- iPad 2-Column (768px - 1199px) -->
-          <div class="hidden md:grid min-[1200px]:hidden grid-cols-2 gap-5 items-start">
-            <div class="space-y-5">
-              <HeroBalanceCard />
-              <BudgetProgressCard />
-            </div>
-            <div class="space-y-5">
-              <CashflowChartCard />
-              <TransactionFeedCard />
-            </div>
-          </div>
-
-          <!-- iPhone Single Column (< 768px) -->
-          <div class="md:hidden space-y-4">
+        <!-- HOME TAB: Single Unified Responsive Bento (Mac 12-col, iPad 2-col, iPhone 1-col) -->
+        <div
+          v-if="uiStore.activeTab === 'home'"
+          class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-4 md:gap-5 items-start"
+        >
+          <div class="md:col-span-1 xl:col-span-5 space-y-4 md:space-y-5">
             <HeroBalanceCard />
             <BudgetProgressCard />
+          </div>
+          <div class="md:col-span-1 xl:col-span-7 space-y-4 md:space-y-5">
+            <CashflowChartCard />
             <TransactionFeedCard />
           </div>
         </div>
 
         <!-- ANALYTICS TAB -->
-        <div v-else-if="uiStore.activeTab === 'analytics'" class="grid grid-cols-1 md:grid-cols-12 gap-5">
-          <div class="md:col-span-7">
-            <CashflowChartCard />
-          </div>
-          <div class="md:col-span-5">
-            <HeroBalanceCard />
-          </div>
-          <div class="md:col-span-12">
-            <TransactionFeedCard />
-          </div>
-        </div>
+        <AnalyticsView v-else-if="uiStore.activeTab === 'analytics'" />
 
         <!-- BUDGETS TAB -->
         <div v-else-if="uiStore.activeTab === 'budgets'" class="max-w-3xl mx-auto">
@@ -498,5 +471,6 @@ function selectNavTab(tab: NavTab): void {
     <QuickTransactionModal />
     <CommandPaletteModal />
     <BudgetAccountModals />
+    <ReceiptPreviewModal />
   </div>
 </template>

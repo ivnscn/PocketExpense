@@ -138,7 +138,7 @@ const selectedAccountLabel = computed(() => {
       <button
         type="button"
         class="tactile-btn flex flex-col items-center gap-1.5 group min-h-[44px]"
-        @click="uiStore.isBudgetModalOpen = true"
+        @click="uiStore.openBudgetModal(null)"
       >
         <span class="h-12 w-12 rounded-full bg-[var(--surface-subtle)] text-[var(--ink-primary)] border border-[var(--card-border)] flex items-center justify-center">
           <Target class="h-5 w-5" />

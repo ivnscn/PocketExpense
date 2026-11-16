@@ -26,6 +26,9 @@ export interface BudgetProgressItem {
   budget: Budget;
   category: Category | undefined;
   spentCents: number;
+  remainingCents: number;
+  dailyAllowanceCents: number;
+  remainingDays: number;
   percent: number;
   thresholdState: 'normal' | 'warning' | 'danger';
 }
@@ -35,6 +38,26 @@ export interface DailyCashflowPoint {
   label: string;
   incomeCents: number;
   expenseCents: number;
+}
+
+export interface CategoryBreakdownItem {
+  categoryId: string;
+  name: string;
+  icon: string;
+  color: string;
+  totalCents: number;
+  txCount: number;
+  percent: number;
+}
+
+export interface MonthlyComparisonPoint {
+  monthKey: string;
+  shortLabel: string;
+  fullLabel: string;
+  incomeCents: number;
+  expenseCents: number;
+  netCents: number;
+  savingsRatePct: number;
 }
 
 function toLocalDateKey(isoOrDate: string): string {
@@ -142,6 +165,10 @@ export const useFinanceStore = defineStore('finance', () => {
     accounts.value.filter((a) => !a.archived),
   );
 
+  const archivedAccounts = computed<Account[]>(() =>
+    accounts.value.filter((a) => a.archived),
+  );
+
   const categoryById = computed<Map<string, Category>>(() => {
     const map = new Map<string, Category>();
     for (const c of categories.value) {
@@ -209,8 +236,37 @@ export const useFinanceStore = defineStore('finance', () => {
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   });
 
-  const currentMonthStats = computed(() => {
-    const monthPrefix = currentMonthKey.value;
+  const analyticsMonthKey = ref<string>(currentMonthKey.value);
+
+  function shiftAnalyticsMonth(deltaMonths: number): void {
+    const parts = analyticsMonthKey.value.split('-');
+    const year = Number.parseInt(parts[0] ?? '2026', 10);
+    const month = Number.parseInt(parts[1] ?? '1', 10);
+    const d = new Date(year, month - 1 + deltaMonths, 1);
+    analyticsMonthKey.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+
+  function resetAnalyticsMonth(): void {
+    analyticsMonthKey.value = currentMonthKey.value;
+  }
+
+  function formatMonthLabel(monthKey: string, short = false): string {
+    const parts = monthKey.split('-');
+    const year = Number.parseInt(parts[0] ?? '2026', 10);
+    const month = Number.parseInt(parts[1] ?? '1', 10);
+    const d = new Date(year, month - 1, 1);
+    const formatted = new Intl.DateTimeFormat(
+      'it-IT',
+      short ? { month: 'short' } : { month: 'long', year: 'numeric' },
+    ).format(d);
+    return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+  }
+
+  const analyticsMonthLabel = computed<string>(() =>
+    formatMonthLabel(analyticsMonthKey.value, false),
+  );
+
+  function computeMonthStats(monthPrefix: string) {
     const selected = uiStore.selectedAccountId;
     let incomeCents = 0;
     let expenseCents = 0;
@@ -229,11 +285,86 @@ export const useFinanceStore = defineStore('finance', () => {
       }
     }
 
+    const netDeltaCents = incomeCents - expenseCents;
+    const savingsRatePct =
+      incomeCents > 0
+        ? Math.round((netDeltaCents * 100) / incomeCents)
+        : expenseCents > 0
+          ? -100
+          : 0;
+
     return {
       incomeCents,
       expenseCents,
-      netDeltaCents: incomeCents - expenseCents,
+      netDeltaCents,
+      savingsRatePct,
     };
+  }
+
+  const currentMonthStats = computed(() => computeMonthStats(currentMonthKey.value));
+
+  const analyticsMonthStats = computed(() => computeMonthStats(analyticsMonthKey.value));
+
+  const analyticsCategoryBreakdown = computed<CategoryBreakdownItem[]>(() => {
+    const monthPrefix = analyticsMonthKey.value;
+    const grouped = new Map<string, { totalCents: number; txCount: number }>();
+    let totalExpenseCents = 0;
+
+    for (const tx of filteredTransactions.value) {
+      if (tx.type !== 'expense') continue;
+      if (toLocalDateKey(tx.date).slice(0, 7) !== monthPrefix) continue;
+      const amt = Math.trunc(tx.amount);
+      totalExpenseCents += amt;
+      const catId = tx.category || 'uncategorized';
+      const entry = grouped.get(catId) ?? { totalCents: 0, txCount: 0 };
+      entry.totalCents += amt;
+      entry.txCount += 1;
+      grouped.set(catId, entry);
+    }
+
+    const items: CategoryBreakdownItem[] = [];
+    for (const [catId, data] of grouped.entries()) {
+      const cat = categoryById.value.get(catId);
+      const percent =
+        totalExpenseCents > 0
+          ? Math.round((data.totalCents * 1000) / totalExpenseCents) / 10
+          : 0;
+      items.push({
+        categoryId: catId,
+        name: cat?.name ?? 'Altre spese',
+        icon: cat?.icon ?? 'circle-dollar-sign',
+        color: cat?.color ?? '#64748B',
+        totalCents: data.totalCents,
+        txCount: data.txCount,
+        percent,
+      });
+    }
+
+    return items.sort((a, b) => b.totalCents - a.totalCents);
+  });
+
+  const multiMonthComparisonSeries = computed<MonthlyComparisonPoint[]>(() => {
+    const parts = analyticsMonthKey.value.split('-');
+    const baseYear = Number.parseInt(parts[0] ?? '2026', 10);
+    const baseMonth = Number.parseInt(parts[1] ?? '1', 10);
+    const points: MonthlyComparisonPoint[] = [];
+
+    for (let offset = -5; offset <= 0; offset += 1) {
+      const d = new Date(baseYear, baseMonth - 1 + offset, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const stats = computeMonthStats(key);
+      points.push({
+        monthKey: key,
+        shortLabel: formatMonthLabel(key, true),
+        fullLabel: formatMonthLabel(key, false),
+        incomeCents: stats.incomeCents,
+        expenseCents: stats.expenseCents,
+        netCents: stats.netDeltaCents,
+        savingsRatePct: stats.savingsRatePct,
+      });
+    }
+
+    return points;
   });
 
   const monthlyCashflowSeries = computed<DailyCashflowPoint[]>(() => {
@@ -320,6 +451,11 @@ export const useFinanceStore = defineStore('finance', () => {
     sevenDaysAgo.setDate(now.getDate() - 6);
     const weekStartKey = toLocalDateKey(sevenDaysAgo.toISOString());
 
+    const totalDaysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const remainingMonthDays = Math.max(1, totalDaysInMonth - now.getDate() + 1);
+    const dayOfWeek = (now.getDay() + 6) % 7;
+    const remainingWeekDays = Math.max(1, 7 - dayOfWeek);
+
     return budgets.value.map((budget) => {
       let spentCents = 0;
       for (const tx of transactions.value) {
@@ -335,6 +471,10 @@ export const useFinanceStore = defineStore('finance', () => {
       }
 
       const limit = Math.max(1, Math.trunc(budget.amount_limit));
+      const remainingCents = Math.max(0, limit - spentCents);
+      const remainingDays =
+        budget.period === 'monthly' ? remainingMonthDays : remainingWeekDays;
+      const dailyAllowanceCents = Math.floor(remainingCents / remainingDays);
       const percent = Math.round((spentCents * 100) / limit);
       const thresholdState: BudgetProgressItem['thresholdState'] =
         percent > 95 ? 'danger' : percent >= 75 ? 'warning' : 'normal';
@@ -343,6 +483,9 @@ export const useFinanceStore = defineStore('finance', () => {
         budget,
         category: categoryById.value.get(budget.category),
         spentCents,
+        remainingCents,
+        dailyAllowanceCents,
+        remainingDays,
         percent,
         thresholdState,
       };
@@ -358,6 +501,7 @@ export const useFinanceStore = defineStore('finance', () => {
     dateIso?: string;
     note?: string;
     receiptBlob?: Blob;
+    receiptFileName?: string;
   }): Promise<Transaction> {
     const uid = pb.authStore.record?.id;
     if (!uid) throw new Error('Utente non autenticato');
@@ -371,6 +515,11 @@ export const useFinanceStore = defineStore('finance', () => {
     const nowIso = new Date().toISOString();
     const dateIso = input.dateIso || nowIso;
 
+    const localReceiptMarker = input.receiptBlob
+      ? input.receiptFileName?.trim() ||
+        (input.receiptBlob.type === 'application/pdf' ? 'ricevuta_locale.pdf' : 'ricevuta_locale.jpg')
+      : '';
+
     const record: Transaction = {
       id,
       user: uid,
@@ -381,7 +530,7 @@ export const useFinanceStore = defineStore('finance', () => {
       amount: safeAmount,
       date: dateIso,
       note: (input.note ?? '').trim().slice(0, 240),
-      receipt: '',
+      receipt: localReceiptMarker,
       deleted_at: '',
       created: nowIso,
       updated: nowIso,
@@ -409,6 +558,53 @@ export const useFinanceStore = defineStore('finance', () => {
 
     await loadFromDexie();
     return record;
+  }
+
+  async function getReceiptPreviewSource(txId: string): Promise<{
+    url: string;
+    isPdf: boolean;
+    fileName: string;
+    revoke: boolean;
+  }> {
+    const tx = transactions.value.find((t) => t.id === txId) ?? (await db.transactions.get(txId));
+    const outboxEntries = await db.outbox.where('id').equals(txId).toArray();
+    const pendingWithBlob = outboxEntries.find((entry) => entry.receiptBlob instanceof Blob);
+
+    if (pendingWithBlob?.receiptBlob) {
+      const blob = pendingWithBlob.receiptBlob;
+      const isPdf = blob.type === 'application/pdf';
+      const fileName =
+        'name' in blob && typeof (blob as File).name === 'string' && (blob as File).name
+          ? (blob as File).name
+          : tx?.receipt || (isPdf ? 'ricevuta.pdf' : 'ricevuta.jpg');
+      return {
+        url: URL.createObjectURL(blob),
+        isPdf,
+        fileName,
+        revoke: true,
+      };
+    }
+
+    if (!tx || !tx.receipt) {
+      throw new Error('Nessuna ricevuta allegata a questo movimento.');
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      throw new Error('Anteprima ricevuta protetta non disponibile offline.');
+    }
+
+    const token = await pb.files.getToken();
+    const url = pb.files.getURL({ collectionName: 'transactions', ...tx }, tx.receipt, { token });
+    if (!url) {
+      throw new Error('Impossibile generare il link protetto della ricevuta.');
+    }
+
+    return {
+      url,
+      isPdf: tx.receipt.toLowerCase().endsWith('.pdf'),
+      fileName: tx.receipt,
+      revoke: false,
+    };
   }
 
   async function softDeleteTransaction(id: string): Promise<void> {
@@ -480,7 +676,78 @@ export const useFinanceStore = defineStore('finance', () => {
     return account;
   }
 
+  async function updateAccount(
+    id: string,
+    input: {
+      name: string;
+      type: AccountType;
+      initialBalanceCents: number;
+      color: string;
+      archived?: boolean;
+    },
+  ): Promise<Account | null> {
+    const existing = await db.accounts.get(id);
+    if (!existing) return null;
+
+    const nowIso = new Date().toISOString();
+    const updated: Account = {
+      ...existing,
+      name: input.name.trim().slice(0, 60),
+      type: input.type,
+      initial_balance: Math.trunc(input.initialBalanceCents),
+      color: input.color || existing.color || '#0066FF',
+      archived: input.archived ?? existing.archived,
+      updated: nowIso,
+    };
+
+    await db.accounts.put(updated);
+    await syncEngine.enqueueMutation({
+      id: existing.id,
+      collection: 'accounts',
+      operation: 'update',
+      payload: {
+        name: updated.name,
+        type: updated.type,
+        initial_balance: updated.initial_balance,
+        color: updated.color,
+        archived: updated.archived,
+      },
+    });
+
+    await loadFromDexie();
+    return updated;
+  }
+
+  async function toggleArchiveAccount(id: string): Promise<void> {
+    const existing = await db.accounts.get(id);
+    if (!existing) return;
+
+    const nextArchived = !existing.archived;
+    const updated: Account = {
+      ...existing,
+      archived: nextArchived,
+      updated: new Date().toISOString(),
+    };
+
+    await db.accounts.put(updated);
+    await syncEngine.enqueueMutation({
+      id: existing.id,
+      collection: 'accounts',
+      operation: 'update',
+      payload: {
+        archived: nextArchived,
+      },
+    });
+
+    if (nextArchived && uiStore.selectedAccountId === id) {
+      uiStore.selectedAccountId = 'all';
+    }
+
+    await loadFromDexie();
+  }
+
   async function upsertBudget(input: {
+    id?: string;
     category: string;
     amountLimitCents: number;
     period: BudgetPeriod;
@@ -491,15 +758,17 @@ export const useFinanceStore = defineStore('finance', () => {
     const safeLimit = Math.trunc(input.amountLimitCents);
     if (safeLimit < 1) throw new Error('Limite budget non valido');
 
-    const existing = budgets.value.find(
-      (b) => b.category === input.category && b.period === input.period,
-    );
+    const existing = input.id
+      ? budgets.value.find((b) => b.id === input.id)
+      : budgets.value.find((b) => b.category === input.category && b.period === input.period);
     const nowIso = new Date().toISOString();
 
     if (existing) {
       const updated: Budget = {
         ...existing,
+        category: input.category,
         amount_limit: safeLimit,
+        period: input.period,
         updated: nowIso,
       };
       await db.budgets.put(updated);
@@ -508,7 +777,9 @@ export const useFinanceStore = defineStore('finance', () => {
         collection: 'budgets',
         operation: 'update',
         payload: {
-          amount_limit: safeLimit,
+          category: updated.category,
+          amount_limit: updated.amount_limit,
+          period: updated.period,
         },
       });
       await loadFromDexie();
@@ -544,6 +815,21 @@ export const useFinanceStore = defineStore('finance', () => {
     return budget;
   }
 
+  async function deleteBudget(id: string): Promise<void> {
+    const existing = await db.budgets.get(id);
+    if (!existing) return;
+
+    await db.budgets.delete(id);
+    await syncEngine.enqueueMutation({
+      id,
+      collection: 'budgets',
+      operation: 'delete',
+      payload: {},
+    });
+
+    await loadFromDexie();
+  }
+
   return {
     accounts,
     categories,
@@ -552,21 +838,34 @@ export const useFinanceStore = defineStore('finance', () => {
     pendingOutboxIds,
     syncStatus,
     activeAccounts,
+    archivedAccounts,
     categoryById,
     accountById,
     accountBalancesCents,
     displayedBalanceCents,
     filteredTransactions,
+    currentMonthKey,
     currentMonthStats,
+    analyticsMonthKey,
+    analyticsMonthLabel,
+    analyticsMonthStats,
+    analyticsCategoryBreakdown,
+    multiMonthComparisonSeries,
     monthlyCashflowSeries,
     groupedTransactions,
     budgetProgressList,
     initSyncListener,
     loadFromDexie,
     resetState,
+    shiftAnalyticsMonth,
+    resetAnalyticsMonth,
     createTransaction,
+    getReceiptPreviewSource,
     softDeleteTransaction,
     createAccount,
+    updateAccount,
+    toggleArchiveAccount,
     upsertBudget,
+    deleteBudget,
   };
 });

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Plus } from 'lucide-vue-next';
+import { computed } from 'vue';
+import { Pencil, Plus, Trash2 } from 'lucide-vue-next';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
 import { formatCentsToEUR } from '@/utils/currency';
@@ -13,6 +14,23 @@ function trackBarColor(state: 'normal' | 'warning' | 'danger'): string {
   if (state === 'warning') return '#D97706';
   return '#0066FF';
 }
+
+const isFullBudgetView = computed(() => uiStore.activeTab === 'budgets');
+
+const totalsSummary = computed(() => {
+  let allocatedCents = 0;
+  let spentCents = 0;
+  for (const item of financeStore.budgetProgressList) {
+    allocatedCents += item.budget.amount_limit;
+    spentCents += item.spentCents;
+  }
+  const remainingCents = Math.max(0, allocatedCents - spentCents);
+  return {
+    allocatedCents,
+    spentCents,
+    remainingCents,
+  };
+});
 </script>
 
 <template>
@@ -24,11 +42,42 @@ function trackBarColor(state: 'normal' | 'warning' | 'danger'): string {
       <button
         type="button"
         class="tactile-btn h-9 px-3 rounded-full bg-[var(--surface-subtle)] hover:bg-[#0066FF]/10 text-xs font-semibold text-[#0066FF] dark:text-[#3B82F6] inline-flex items-center gap-1"
-        @click="uiStore.isBudgetModalOpen = true"
+        @click="uiStore.openBudgetModal(null)"
       >
         <Plus class="h-3.5 w-3.5" />
         Imposta
       </button>
+    </div>
+
+    <!-- Summary Strip (only in dedicated Budgets view when budgets exist) -->
+    <div
+      v-if="isFullBudgetView && financeStore.budgetProgressList.length > 0"
+      class="grid grid-cols-3 gap-2.5 mb-5"
+    >
+      <div class="rounded-2xl px-3.5 py-2.5 bg-[var(--surface-subtle)]">
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+          Allocato
+        </div>
+        <div class="tabular-nums text-sm font-bold text-[var(--ink-primary)] mt-0.5">
+          {{ formatCentsToEUR(totalsSummary.allocatedCents) }}
+        </div>
+      </div>
+      <div class="rounded-2xl px-3.5 py-2.5 bg-[var(--surface-subtle)]">
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+          Speso
+        </div>
+        <div class="tabular-nums text-sm font-bold text-[var(--ink-primary)] mt-0.5">
+          {{ formatCentsToEUR(totalsSummary.spentCents) }}
+        </div>
+      </div>
+      <div class="rounded-2xl px-3.5 py-2.5 bg-[var(--surface-subtle)]">
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+          Residuo
+        </div>
+        <div class="tabular-nums text-sm font-bold text-[#0D9488] mt-0.5">
+          {{ formatCentsToEUR(totalsSummary.remainingCents) }}
+        </div>
+      </div>
     </div>
 
     <div
@@ -41,7 +90,7 @@ function trackBarColor(state: 'normal' | 'warning' | 'danger'): string {
       <button
         type="button"
         class="tactile-btn mt-3 h-10 px-4 rounded-full bg-[#0066FF] text-white text-xs font-semibold"
-        @click="uiStore.isBudgetModalOpen = true"
+        @click="uiStore.openBudgetModal(null)"
       >
         Crea primo budget
       </button>
@@ -51,7 +100,7 @@ function trackBarColor(state: 'normal' | 'warning' | 'danger'): string {
       <div
         v-for="item in financeStore.budgetProgressList"
         :key="item.budget.id"
-        class="space-y-2"
+        class="space-y-2 group"
       >
         <div class="flex items-center justify-between gap-3">
           <div class="flex items-center gap-2.5 min-w-0">
@@ -77,18 +126,39 @@ function trackBarColor(state: 'normal' | 'warning' | 'danger'): string {
             </div>
           </div>
 
-          <div class="text-right shrink-0 tabular-nums">
-            <div class="text-sm font-semibold text-[var(--ink-primary)]">
-              {{ formatCentsToEUR(item.spentCents) }}
-              <span class="text-[var(--ink-muted)] font-normal">
-                / {{ formatCentsToEUR(item.budget.amount_limit) }}
-              </span>
+          <div class="flex items-center gap-2 shrink-0">
+            <div class="text-right tabular-nums">
+              <div class="text-sm font-semibold text-[var(--ink-primary)]">
+                {{ formatCentsToEUR(item.spentCents) }}
+                <span class="text-[var(--ink-muted)] font-normal">
+                  / {{ formatCentsToEUR(item.budget.amount_limit) }}
+                </span>
+              </div>
+              <div
+                class="text-[11px] font-semibold"
+                :style="{ color: trackBarColor(item.thresholdState) }"
+              >
+                {{ item.percent }}%
+              </div>
             </div>
-            <div
-              class="text-[11px] font-semibold"
-              :style="{ color: trackBarColor(item.thresholdState) }"
-            >
-              {{ item.percent }}%
+
+            <div class="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label="Modifica budget"
+                class="tactile-btn h-8 w-8 rounded-full flex items-center justify-center text-[var(--ink-muted)] hover:text-[#0066FF] hover:bg-[#0066FF]/10"
+                @click="uiStore.openBudgetModal(item.budget.id)"
+              >
+                <Pencil class="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Elimina budget"
+                class="tactile-btn h-8 w-8 rounded-full flex items-center justify-center text-[var(--ink-muted)] hover:text-[#E11D48] hover:bg-[#E11D48]/10"
+                @click="financeStore.deleteBudget(item.budget.id)"
+              >
+                <Trash2 class="h-3.5 w-3.5" />
+              </button>
             </div>
           </div>
         </div>
@@ -101,6 +171,28 @@ function trackBarColor(state: 'normal' | 'warning' | 'danger'): string {
               backgroundColor: trackBarColor(item.thresholdState),
             }"
           />
+        </div>
+
+        <div class="flex items-center justify-between text-[11px] tabular-nums">
+          <span
+            v-if="item.spentCents > item.budget.amount_limit"
+            class="font-semibold text-[#E11D48]"
+          >
+            Sforato di {{ formatCentsToEUR(item.spentCents - item.budget.amount_limit) }}
+          </span>
+          <span
+            v-else-if="item.remainingCents === 0"
+            class="font-medium text-[#D97706]"
+          >
+            Budget esaurito (0,00 €/giorno)
+          </span>
+          <span v-else class="font-medium text-[var(--ink-muted)]">
+            Disponibili {{ formatCentsToEUR(item.remainingCents) }} ·
+            <span class="text-[var(--ink-secondary)] font-semibold">
+              {{ formatCentsToEUR(item.dailyAllowanceCents) }}/giorno
+            </span>
+            ({{ item.remainingDays }}g rimasti)
+          </span>
         </div>
       </div>
     </div>

@@ -8,6 +8,8 @@ export type OutboxStatus = 'pending' | 'syncing' | 'failed';
 
 export interface BaseRecord {
   id: string;
+  collectionId?: string;
+  collectionName?: string;
   user: string;
   created: string;
   updated: string;

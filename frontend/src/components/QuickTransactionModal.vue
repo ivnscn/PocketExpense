@@ -97,6 +97,20 @@ watch(txType, () => {
   }
 });
 
+watch(accountId, (newAccId) => {
+  if (toAccountId.value === newAccId) {
+    const alternative = financeStore.activeAccounts.find((a) => a.id !== newAccId);
+    if (alternative) {
+      toAccountId.value = alternative.id;
+    }
+  }
+});
+
+function clearReceipt(): void {
+  receiptBlob.value = undefined;
+  receiptFileName.value = '';
+}
+
 function pressKeypad(key: string): void {
   errorMsg.value = null;
   if (key === 'back') {
@@ -171,6 +185,7 @@ async function handleSubmit(): Promise<void> {
       dateIso,
       note: note.value,
       receiptBlob: receiptBlob.value,
+      receiptFileName: receiptFileName.value,
     });
 
     uiStore.closeQuickTransaction();
@@ -308,6 +323,31 @@ const keypadDisplay = computed(() => {
             placeholder="Nota giroconto"
             class="w-full h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs text-[var(--ink-primary)]"
           />
+        </div>
+
+        <!-- Mobile Receipt Attachment Row -->
+        <div class="mt-2 flex items-center gap-2">
+          <label
+            class="tactile-btn flex-1 h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-medium text-[var(--ink-secondary)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Paperclip class="h-3.5 w-3.5 shrink-0" />
+            <span class="truncate">{{ receiptFileName || 'Allega ricevuta (foto o PDF)' }}</span>
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp,application/pdf"
+              class="hidden"
+              @change="handleFileChange"
+            />
+          </label>
+          <button
+            v-if="receiptBlob"
+            type="button"
+            aria-label="Rimuovi ricevuta"
+            class="h-10 w-10 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-muted)] hover:text-[#E11D48] shrink-0"
+            @click="clearReceipt"
+          >
+            <X class="h-4 w-4" />
+          </button>
         </div>
 
         <div
@@ -489,19 +529,30 @@ const keypadDisplay = computed(() => {
             placeholder="Descrizione o esercente..."
             class="flex-1 h-10 px-3.5 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[#0066FF]"
           />
-          <label
-            class="tactile-btn h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-medium text-[var(--ink-secondary)] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-            :title="receiptFileName || 'Allega ricevuta'"
-          >
-            <Paperclip class="h-3.5 w-3.5" />
-            <span class="max-w-[80px] truncate">{{ receiptFileName || 'Ricevuta' }}</span>
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp,application/pdf"
-              class="hidden"
-              @change="handleFileChange"
-            />
-          </label>
+          <div class="flex items-center gap-1 shrink-0">
+            <label
+              class="tactile-btn h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-medium text-[var(--ink-secondary)] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              :title="receiptFileName || 'Allega ricevuta'"
+            >
+              <Paperclip class="h-3.5 w-3.5" />
+              <span class="max-w-[90px] truncate">{{ receiptFileName || 'Ricevuta' }}</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                class="hidden"
+                @change="handleFileChange"
+              />
+            </label>
+            <button
+              v-if="receiptBlob"
+              type="button"
+              aria-label="Rimuovi ricevuta"
+              class="h-10 w-8 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-muted)] hover:text-[#E11D48]"
+              @click="clearReceipt"
+            >
+              <X class="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
 
         <div

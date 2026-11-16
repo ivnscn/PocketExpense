@@ -86,7 +86,10 @@ export const useUiStore = defineStore('ui', () => {
 
   const isCommandPaletteOpen = ref<boolean>(false);
   const isBudgetModalOpen = ref<boolean>(false);
+  const editingBudgetId = ref<string | null>(null);
   const isAccountModalOpen = ref<boolean>(false);
+  const editingAccountId = ref<string | null>(null);
+  const previewReceiptTxId = ref<string | null>(null);
 
   function openQuickTransaction(type: TransactionType = 'expense'): void {
     quickTxInitialType.value = type;
@@ -97,11 +100,32 @@ export const useUiStore = defineStore('ui', () => {
     isQuickTxModalOpen.value = false;
   }
 
+  function openBudgetModal(budgetId: string | null = null): void {
+    editingBudgetId.value = budgetId;
+    isBudgetModalOpen.value = true;
+  }
+
+  function openAccountModal(accountId: string | null = null): void {
+    editingAccountId.value = accountId;
+    isAccountModalOpen.value = true;
+  }
+
+  function openReceiptPreview(txId: string): void {
+    previewReceiptTxId.value = txId;
+  }
+
+  function closeReceiptPreview(): void {
+    previewReceiptTxId.value = null;
+  }
+
   function closeAllModals(): void {
     isQuickTxModalOpen.value = false;
     isCommandPaletteOpen.value = false;
     isBudgetModalOpen.value = false;
+    editingBudgetId.value = null;
     isAccountModalOpen.value = false;
+    editingAccountId.value = null;
+    previewReceiptTxId.value = null;
     isIpadSidebarOpen.value = false;
   }
 
@@ -117,9 +141,16 @@ export const useUiStore = defineStore('ui', () => {
     quickTxInitialType,
     isCommandPaletteOpen,
     isBudgetModalOpen,
+    editingBudgetId,
     isAccountModalOpen,
+    editingAccountId,
+    previewReceiptTxId,
     openQuickTransaction,
     closeQuickTransaction,
+    openBudgetModal,
+    openAccountModal,
+    openReceiptPreview,
+    closeReceiptPreview,
     closeAllModals,
   };
 });

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { X } from 'lucide-vue-next';
+import { Trash2, X } from 'lucide-vue-next';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
 import type { AccountType, BudgetPeriod } from '@/types/models';
-import { parseCurrencyInputToCents } from '@/utils/currency';
+import { formatCentsToInputString, parseCurrencyInputToCents } from '@/utils/currency';
 
 const financeStore = useFinanceStore();
 const uiStore = useUiStore();
@@ -19,17 +19,34 @@ const expenseCategories = computed(() =>
   financeStore.categories.filter((c) => c.type === 'expense'),
 );
 
+const editingBudget = computed(() =>
+  uiStore.editingBudgetId
+    ? financeStore.budgets.find((b) => b.id === uiStore.editingBudgetId) ?? null
+    : null,
+);
+
 watch(
   () => uiStore.isBudgetModalOpen,
   (open) => {
     if (open) {
-      budgetCategoryId.value = expenseCategories.value[0]?.id ?? '';
-      budgetLimitInput.value = '';
-      budgetPeriod.value = 'monthly';
       budgetError.value = null;
+      if (editingBudget.value) {
+        budgetCategoryId.value = editingBudget.value.category;
+        budgetLimitInput.value = formatCentsToInputString(editingBudget.value.amount_limit);
+        budgetPeriod.value = editingBudget.value.period;
+      } else {
+        budgetCategoryId.value = expenseCategories.value[0]?.id ?? '';
+        budgetLimitInput.value = '';
+        budgetPeriod.value = 'monthly';
+      }
     }
   },
 );
+
+function closeBudgetModal(): void {
+  uiStore.isBudgetModalOpen = false;
+  uiStore.editingBudgetId = null;
+}
 
 async function submitBudget(): Promise<void> {
   budgetError.value = null;
@@ -43,34 +60,61 @@ async function submitBudget(): Promise<void> {
     return;
   }
   await financeStore.upsertBudget({
+    id: editingBudget.value?.id,
     category: budgetCategoryId.value,
     amountLimitCents: cents,
     period: budgetPeriod.value,
   });
-  uiStore.isBudgetModalOpen = false;
+  closeBudgetModal();
+}
+
+async function handleDeleteEditingBudget(): Promise<void> {
+  if (!editingBudget.value) return;
+  await financeStore.deleteBudget(editingBudget.value.id);
+  closeBudgetModal();
 }
 
 // Account form
 const accountName = ref('');
 const accountType = ref<AccountType>('checking');
-const accountInitialInput = ref('0');
+const accountInitialInput = ref('0,00');
 const accountColor = ref('#0066FF');
 const accountError = ref<string | null>(null);
 
 const ACCOUNT_COLORS = ['#0066FF', '#0D9488', '#D97706', '#0284C7', '#E11D48', '#111827'];
 
+const editingAccount = computed(() =>
+  uiStore.editingAccountId
+    ? financeStore.accounts.find((a) => a.id === uiStore.editingAccountId) ?? null
+    : null,
+);
+
 watch(
   () => uiStore.isAccountModalOpen,
   (open) => {
     if (open) {
-      accountName.value = '';
-      accountType.value = 'checking';
-      accountInitialInput.value = '0';
-      accountColor.value = '#0066FF';
       accountError.value = null;
+      if (editingAccount.value) {
+        accountName.value = editingAccount.value.name;
+        accountType.value = editingAccount.value.type;
+        accountInitialInput.value = formatCentsToInputString(
+          editingAccount.value.initial_balance,
+        );
+        accountColor.value = editingAccount.value.color || '#0066FF';
+      } else {
+        accountName.value = '';
+        accountType.value = 'checking';
+        accountInitialInput.value = '0,00';
+        accountColor.value = '#0066FF';
+      }
     }
   },
 );
+
+function closeAccountModal(): void {
+  uiStore.isAccountModalOpen = false;
+  uiStore.editingAccountId = null;
+}
 
 async function submitAccount(): Promise<void> {
   accountError.value = null;
@@ -83,13 +127,23 @@ async function submitAccount(): Promise<void> {
     accountError.value = 'Saldo iniziale non valido.';
     return;
   }
-  await financeStore.createAccount({
-    name: accountName.value,
-    type: accountType.value,
-    initialBalanceCents: cents,
-    color: accountColor.value,
-  });
-  uiStore.isAccountModalOpen = false;
+
+  if (editingAccount.value) {
+    await financeStore.updateAccount(editingAccount.value.id, {
+      name: accountName.value,
+      type: accountType.value,
+      initialBalanceCents: cents,
+      color: accountColor.value,
+    });
+  } else {
+    await financeStore.createAccount({
+      name: accountName.value,
+      type: accountType.value,
+      initialBalanceCents: cents,
+      color: accountColor.value,
+    });
+  }
+  closeAccountModal();
 }
 </script>
 
@@ -99,7 +153,7 @@ async function submitAccount(): Promise<void> {
     <div
       v-if="uiStore.isBudgetModalOpen"
       class="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/45 backdrop-blur-xs"
-      @click.self="uiStore.isBudgetModalOpen = false"
+      @click.self="closeBudgetModal()"
     >
       <form
         class="w-full md:max-w-[420px] liquid-glass rounded-t-3xl md:rounded-2xl p-6 space-y-4 shadow-2xl"
@@ -108,12 +162,13 @@ async function submitAccount(): Promise<void> {
       >
         <div class="flex items-center justify-between">
           <h3 class="text-base font-semibold text-[var(--ink-primary)]">
-            Imposta Budget
+            {{ editingBudget ? 'Modifica Budget' : 'Imposta Budget' }}
           </h3>
           <button
             type="button"
+            aria-label="Chiudi"
             class="h-8 w-8 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-muted)]"
-            @click="uiStore.isBudgetModalOpen = false"
+            @click="closeBudgetModal()"
           >
             <X class="h-4 w-4" />
           </button>
@@ -158,12 +213,23 @@ async function submitAccount(): Promise<void> {
           {{ budgetError }}
         </p>
 
-        <button
-          type="submit"
-          class="tactile-btn w-full h-11 rounded-xl bg-[#0066FF] text-white text-sm font-semibold"
-        >
-          Salva budget
-        </button>
+        <div class="flex items-center gap-2">
+          <button
+            v-if="editingBudget"
+            type="button"
+            class="tactile-btn h-11 px-4 rounded-xl bg-[#E11D48]/10 text-[#E11D48] text-sm font-semibold inline-flex items-center justify-center gap-1.5"
+            @click="handleDeleteEditingBudget"
+          >
+            <Trash2 class="h-4 w-4" />
+            Elimina
+          </button>
+          <button
+            type="submit"
+            class="tactile-btn flex-1 h-11 rounded-xl bg-[#0066FF] text-white text-sm font-semibold"
+          >
+            {{ editingBudget ? 'Aggiorna budget' : 'Salva budget' }}
+          </button>
+        </div>
       </form>
     </div>
 
@@ -171,7 +237,7 @@ async function submitAccount(): Promise<void> {
     <div
       v-if="uiStore.isAccountModalOpen"
       class="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/45 backdrop-blur-xs"
-      @click.self="uiStore.isAccountModalOpen = false"
+      @click.self="closeAccountModal()"
     >
       <form
         class="w-full md:max-w-[420px] liquid-glass rounded-t-3xl md:rounded-2xl p-6 space-y-4 shadow-2xl"
@@ -180,12 +246,13 @@ async function submitAccount(): Promise<void> {
       >
         <div class="flex items-center justify-between">
           <h3 class="text-base font-semibold text-[var(--ink-primary)]">
-            Nuovo Conto
+            {{ editingAccount ? 'Modifica Conto' : 'Nuovo Conto' }}
           </h3>
           <button
             type="button"
+            aria-label="Chiudi"
             class="h-8 w-8 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-muted)]"
-            @click="uiStore.isAccountModalOpen = false"
+            @click="closeAccountModal()"
           >
             <X class="h-4 w-4" />
           </button>
@@ -249,7 +316,7 @@ async function submitAccount(): Promise<void> {
           type="submit"
           class="tactile-btn w-full h-11 rounded-xl bg-[#0066FF] text-white text-sm font-semibold"
         >
-          Crea conto
+          {{ editingAccount ? 'Salva modifiche' : 'Crea conto' }}
         </button>
       </form>
     </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeftRight, Trash2 } from 'lucide-vue-next';
+import { ArrowLeftRight, Paperclip, Trash2 } from 'lucide-vue-next';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
 import type { Transaction } from '@/types/models';
@@ -145,6 +145,17 @@ function isPositiveAmount(tx: Transaction): boolean {
             </div>
 
             <div class="flex items-center gap-2 shrink-0">
+              <button
+                v-if="tx.receipt"
+                type="button"
+                aria-label="Apri ricevuta"
+                class="tactile-btn h-7 px-2 rounded-full bg-[var(--surface-subtle)] hover:bg-[#0066FF]/10 text-[11px] font-semibold text-[#0066FF] dark:text-[#3B82F6] inline-flex items-center gap-1"
+                @click="uiStore.openReceiptPreview(tx.id)"
+              >
+                <Paperclip class="h-3 w-3" />
+                <span class="hidden sm:inline">Ricevuta</span>
+              </button>
+
               <span
                 class="tabular-nums text-sm font-semibold"
                 :class="

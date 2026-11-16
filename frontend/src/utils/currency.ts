@@ -9,10 +9,11 @@ const integerFormatter = new Intl.NumberFormat('it-IT', {
 
 /**
  * Formats integer cents strictly at the presentation layer into an Italian EUR string.
- * Example: 1250 -> "12,50 €"
+ * Example: 1250 -> "12,50 €", -0 / 0 -> "0,00 €"
  */
 export function formatCentsToEUR(cents: number, showPlusSign = false): string {
-  const safeCents = Math.trunc(cents);
+  const raw = Math.trunc(cents);
+  const safeCents = raw === 0 || Object.is(raw, -0) || Number.isNaN(raw) ? 0 : raw;
   const formatted = eurFormatter.format(safeCents / 100);
   if (showPlusSign && safeCents > 0) {
     return `+${formatted}`;
@@ -29,7 +30,8 @@ export function formatHeroBalance(cents: number): {
   integerPart: string;
   decimalPart: string;
 } {
-  const safeCents = Math.trunc(cents);
+  const raw = Math.trunc(cents);
+  const safeCents = raw === 0 || Object.is(raw, -0) || Number.isNaN(raw) ? 0 : raw;
   const absCents = Math.abs(safeCents);
   const euros = Math.floor(absCents / 100);
   const remCents = absCents % 100;
@@ -39,6 +41,20 @@ export function formatHeroBalance(cents: number): {
     integerPart: integerFormatter.format(euros),
     decimalPart: `,${String(remCents).padStart(2, '0')} €`,
   };
+}
+
+/**
+ * Formats integer cents into an editable decimal string (e.g. 30050 -> "300,50")
+ * using pure integer division/modulo.
+ */
+export function formatCentsToInputString(cents: number): string {
+  const raw = Math.trunc(cents);
+  const safeCents = raw === 0 || Object.is(raw, -0) || Number.isNaN(raw) ? 0 : raw;
+  const sign = safeCents < 0 ? '-' : '';
+  const absCents = Math.abs(safeCents);
+  const euros = Math.floor(absCents / 100);
+  const remCents = absCents % 100;
+  return `${sign}${euros},${String(remCents).padStart(2, '0')}`;
 }
 
 function parseSingleNumberToCents(token: string): number | null {

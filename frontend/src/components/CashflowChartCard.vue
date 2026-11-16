@@ -40,10 +40,10 @@ function barHeightPct(cents: number): number {
         <div v-if="activePoint" class="mt-1 flex items-center gap-3 text-xs tabular-nums">
           <span class="text-[var(--ink-muted)] font-medium">{{ activePoint.dateKey }}</span>
           <span class="text-[#0D9488] font-semibold">
-            +{{ formatCentsToEUR(activePoint.incomeCents) }}
+            {{ formatCentsToEUR(activePoint.incomeCents, true) }}
           </span>
           <span class="text-[var(--ink-primary)] font-semibold">
-            -{{ formatCentsToEUR(activePoint.expenseCents) }}
+            {{ formatCentsToEUR(-activePoint.expenseCents) }}
           </span>
         </div>
       </div>

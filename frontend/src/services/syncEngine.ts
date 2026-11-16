@@ -106,6 +106,18 @@ class SyncEngine {
     void this.flushOutbox();
   }
 
+  private resolveReceiptFilename(receiptBlob: Blob): string {
+    if ('name' in receiptBlob && typeof (receiptBlob as File).name === 'string') {
+      const candidate = (receiptBlob as File).name.trim();
+      if (candidate) return candidate;
+    }
+    const mime = receiptBlob.type.toLowerCase();
+    if (mime === 'application/pdf') return `receipt_${Date.now()}.pdf`;
+    if (mime === 'image/png') return `receipt_${Date.now()}.png`;
+    if (mime === 'image/webp') return `receipt_${Date.now()}.webp`;
+    return `receipt_${Date.now()}.jpg`;
+  }
+
   private buildRequestBody(
     operation: OutboxEntry['operation'],
     payload: Record<string, unknown>,
@@ -121,13 +133,14 @@ class SyncEngine {
     }
 
     if (receiptBlob) {
+      delete sanitized.receipt;
       const formData = new FormData();
       for (const [k, v] of Object.entries(sanitized)) {
         if (v !== undefined && v !== null) {
           formData.append(k, String(v));
         }
       }
-      formData.append('receipt', receiptBlob, `receipt_${Date.now()}.bin`);
+      formData.append('receipt', receiptBlob, this.resolveReceiptFilename(receiptBlob));
       return formData;
     }
 
