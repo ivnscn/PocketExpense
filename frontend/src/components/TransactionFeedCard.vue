@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ArrowLeftRight, Paperclip, Trash2 } from 'lucide-vue-next';
+import { ArrowLeftRight, Paperclip, Repeat, Trash2 } from 'lucide-vue-next';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
 import type { Transaction } from '@/types/models';
-import { formatCentsToEUR } from '@/utils/currency';
+import { formatCentsToEUR, formatForeignCents } from '@/utils/currency';
 import { resolveCategoryIcon } from '@/utils/icons';
 
 const financeStore = useFinanceStore();
@@ -133,6 +133,13 @@ function isPositiveAmount(tx: Transaction): boolean {
                     {{ rowTitle(tx) }}
                   </span>
                   <span
+                    v-if="tx.recurring_rule"
+                    title="Movimento ricorrente"
+                    class="inline-flex items-center justify-center h-4 px-1.5 rounded-full bg-[var(--surface-subtle)] text-[var(--ink-muted)] shrink-0"
+                  >
+                    <Repeat class="h-2.5 w-2.5" />
+                  </span>
+                  <span
                     v-if="financeStore.pendingOutboxIds.has(tx.id)"
                     title="In attesa di sincronizzazione offline"
                     class="h-1.5 w-1.5 rounded-full bg-[#D97706] shrink-0"
@@ -156,16 +163,29 @@ function isPositiveAmount(tx: Transaction): boolean {
                 <span class="hidden sm:inline">Ricevuta</span>
               </button>
 
-              <span
-                class="tabular-nums text-sm font-semibold"
-                :class="
-                  isPositiveAmount(tx)
-                    ? 'text-[#0D9488]'
-                    : 'text-[var(--ink-primary)]'
-                "
-              >
-                {{ formattedAmount(tx) }}
-              </span>
+              <div class="flex flex-col items-end leading-tight">
+                <span
+                  class="tabular-nums text-sm font-semibold"
+                  :class="
+                    isPositiveAmount(tx)
+                      ? 'text-[#0D9488]'
+                      : 'text-[var(--ink-primary)]'
+                  "
+                >
+                  {{ formattedAmount(tx) }}
+                </span>
+                <span
+                  v-if="
+                    tx.foreign_currency &&
+                    tx.foreign_currency.toUpperCase() !== 'EUR' &&
+                    tx.foreign_amount_cents &&
+                    tx.foreign_amount_cents > 0
+                  "
+                  class="tabular-nums text-[11px] font-medium text-[var(--ink-muted)] mt-0.5"
+                >
+                  {{ formatForeignCents(tx.foreign_amount_cents, tx.foreign_currency) }}
+                </span>
+              </div>
 
               <button
                 type="button"

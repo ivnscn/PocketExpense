@@ -11,6 +11,7 @@ import {
   Moon,
   Plus,
   RefreshCw,
+  Repeat,
   Search,
   Sun,
   Target,
@@ -26,6 +27,8 @@ import CommandPaletteModal from '@/components/CommandPaletteModal.vue';
 import HeroBalanceCard from '@/components/HeroBalanceCard.vue';
 import QuickTransactionModal from '@/components/QuickTransactionModal.vue';
 import ReceiptPreviewModal from '@/components/ReceiptPreviewModal.vue';
+import RecurringRuleModal from '@/components/RecurringRuleModal.vue';
+import RecurringView from '@/components/RecurringView.vue';
 import TransactionFeedCard from '@/components/TransactionFeedCard.vue';
 import { syncEngine } from '@/services/syncEngine';
 import { useAuthStore } from '@/stores/auth';
@@ -39,6 +42,7 @@ const uiStore = useUiStore();
 
 const NAV_ITEMS: ReadonlyArray<{ id: NavTab; label: string; icon: typeof Home }> = [
   { id: 'home', label: 'Home', icon: Home },
+  { id: 'recurring', label: 'Ricorrenti', icon: Repeat },
   { id: 'analytics', label: 'Analisi', icon: BarChart3 },
   { id: 'budgets', label: 'Budget', icon: Target },
   { id: 'accounts', label: 'Conti', icon: Landmark },
@@ -396,6 +400,9 @@ function selectNavTab(tab: NavTab): void {
           </div>
         </div>
 
+        <!-- RECURRING TAB -->
+        <RecurringView v-else-if="uiStore.activeTab === 'recurring'" />
+
         <!-- ANALYTICS TAB -->
         <AnalyticsView v-else-if="uiStore.activeTab === 'analytics'" />
 
@@ -415,33 +422,33 @@ function selectNavTab(tab: NavTab): void {
     <!-- iPhone Floating Bottom Liquid Glass Pill Tab Bar (< 768px) -->
     <nav
       aria-label="Navigazione principale"
-      class="md:hidden fixed left-4 right-4 z-30 liquid-glass rounded-full px-2 h-16 flex items-center justify-around"
+      class="md:hidden fixed left-3 right-3 z-30 liquid-glass rounded-full px-1.5 h-16 flex items-center justify-between"
       style="bottom: calc(12px + env(safe-area-inset-bottom));"
     >
       <button
         type="button"
-        class="tactile-btn min-w-[52px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold"
+        class="tactile-btn flex-1 min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold"
         :class="uiStore.activeTab === 'home' ? 'text-[#0066FF] dark:text-[#3B82F6]' : 'text-[var(--ink-muted)]'"
         @click="selectNavTab('home')"
       >
-        <Home class="h-5 w-5" />
+        <Home class="h-4.5 w-4.5" />
         <span>Home</span>
       </button>
 
       <button
         type="button"
-        class="tactile-btn min-w-[52px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold"
-        :class="uiStore.activeTab === 'analytics' ? 'text-[#0066FF] dark:text-[#3B82F6]' : 'text-[var(--ink-muted)]'"
-        @click="selectNavTab('analytics')"
+        class="tactile-btn flex-1 min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold"
+        :class="uiStore.activeTab === 'recurring' ? 'text-[#0066FF] dark:text-[#3B82F6]' : 'text-[var(--ink-muted)]'"
+        @click="selectNavTab('recurring')"
       >
-        <BarChart3 class="h-5 w-5" />
-        <span>Analisi</span>
+        <Repeat class="h-4.5 w-4.5" />
+        <span>Ricorrenti</span>
       </button>
 
       <button
         type="button"
         aria-label="Nuova transazione"
-        class="tactile-btn -mt-5 h-14 w-14 rounded-full bg-[#0066FF] text-white flex items-center justify-center shadow-lg shadow-[#0066FF]/35 border-2 border-white/60 dark:border-white/20"
+        class="tactile-btn -mt-5 mx-1 h-13 w-13 shrink-0 rounded-full bg-[#0066FF] text-white flex items-center justify-center shadow-lg shadow-[#0066FF]/35 border-2 border-white/60 dark:border-white/20"
         @click="uiStore.openQuickTransaction('expense')"
       >
         <Plus class="h-6 w-6" />
@@ -449,21 +456,31 @@ function selectNavTab(tab: NavTab): void {
 
       <button
         type="button"
-        class="tactile-btn min-w-[52px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold"
+        class="tactile-btn flex-1 min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold"
+        :class="uiStore.activeTab === 'analytics' ? 'text-[#0066FF] dark:text-[#3B82F6]' : 'text-[var(--ink-muted)]'"
+        @click="selectNavTab('analytics')"
+      >
+        <BarChart3 class="h-4.5 w-4.5" />
+        <span>Analisi</span>
+      </button>
+
+      <button
+        type="button"
+        class="tactile-btn flex-1 min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold"
         :class="uiStore.activeTab === 'budgets' ? 'text-[#0066FF] dark:text-[#3B82F6]' : 'text-[var(--ink-muted)]'"
         @click="selectNavTab('budgets')"
       >
-        <Target class="h-5 w-5" />
+        <Target class="h-4.5 w-4.5" />
         <span>Budget</span>
       </button>
 
       <button
         type="button"
-        class="tactile-btn min-w-[52px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold"
+        class="tactile-btn flex-1 min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold"
         :class="uiStore.activeTab === 'accounts' ? 'text-[#0066FF] dark:text-[#3B82F6]' : 'text-[var(--ink-muted)]'"
         @click="selectNavTab('accounts')"
       >
-        <Landmark class="h-5 w-5" />
+        <Landmark class="h-4.5 w-4.5" />
         <span>Conti</span>
       </button>
     </nav>
@@ -471,6 +488,7 @@ function selectNavTab(tab: NavTab): void {
     <QuickTransactionModal />
     <CommandPaletteModal />
     <BudgetAccountModals />
+    <RecurringRuleModal />
     <ReceiptPreviewModal />
   </div>
 </template>

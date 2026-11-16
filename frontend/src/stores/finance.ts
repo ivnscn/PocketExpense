@@ -9,9 +9,15 @@ import type {
   Budget,
   BudgetPeriod,
   Category,
+  RecurringFrequency,
+  RecurringKind,
+  RecurringRule,
+  RecurringRuleType,
+  SupportedCurrency,
   Transaction,
   TransactionType,
 } from '@/types/models';
+import { computeConvertedAmountCents } from '@/utils/currency';
 import { generatePbId } from '@/utils/id';
 import { useUiStore } from '@/stores/ui';
 
@@ -100,6 +106,7 @@ export const useFinanceStore = defineStore('finance', () => {
   const categories = ref<Category[]>([]);
   const transactions = ref<Transaction[]>([]);
   const budgets = ref<Budget[]>([]);
+  const recurringRules = ref<RecurringRule[]>([]);
   const pendingOutboxIds = ref<Set<string>>(new Set());
 
   const syncStatus = ref<SyncStatusSnapshot>({
@@ -132,11 +139,12 @@ export const useFinanceStore = defineStore('finance', () => {
 
   async function loadFromDexie(): Promise<void> {
     const uid = pb.authStore.record?.id;
-    const [accList, catList, txList, budgetList, outboxList] = await Promise.all([
+    const [accList, catList, txList, budgetList, recurringList, outboxList] = await Promise.all([
       db.accounts.toArray(),
       db.categories.toArray(),
       db.transactions.toArray(),
       db.budgets.toArray(),
+      db.recurring_rules.toArray(),
       db.outbox.toArray(),
     ]);
 
@@ -150,6 +158,14 @@ export const useFinanceStore = defineStore('finance', () => {
       .filter((t) => !t.deleted_at)
       .sort((a, b) => b.date.localeCompare(a.date) || b.created.localeCompare(a.created));
     budgets.value = uid ? budgetList.filter((b) => b.user === uid) : budgetList;
+    recurringRules.value = (uid ? recurringList.filter((r) => r.user === uid) : recurringList).sort(
+      (a, b) => {
+        if (a.active !== b.active) return a.active ? -1 : 1;
+        const cmpDate = a.next_run_date.slice(0, 10).localeCompare(b.next_run_date.slice(0, 10));
+        if (cmpDate !== 0) return cmpDate;
+        return a.name.localeCompare(b.name, 'it');
+      },
+    );
     pendingOutboxIds.value = new Set(outboxList.map((o) => o.id));
   }
 
@@ -158,6 +174,7 @@ export const useFinanceStore = defineStore('finance', () => {
     categories.value = [];
     transactions.value = [];
     budgets.value = [];
+    recurringRules.value = [];
     pendingOutboxIds.value = new Set();
   }
 
@@ -183,6 +200,87 @@ export const useFinanceStore = defineStore('finance', () => {
       map.set(a.id, a);
     }
     return map;
+  });
+
+  const recurringRuleById = computed<Map<string, RecurringRule>>(() => {
+    const map = new Map<string, RecurringRule>();
+    for (const r of recurringRules.value) {
+      map.set(r.id, r);
+    }
+    return map;
+  });
+
+  function getRuleAccountCents(rule: RecurringRule): number {
+    const targetCurrency = accountById.value.get(rule.account)?.currency || 'EUR';
+    return computeConvertedAmountCents(
+      rule.original_amount,
+      rule.original_currency,
+      targetCurrency,
+      rule.exchange_rate_micros,
+    );
+  }
+
+  function normalizeMonthlyCents(amountCents: number, frequency: RecurringFrequency): number {
+    switch (frequency) {
+      case 'weekly':
+        return Math.round((amountCents * 52) / 12);
+      case 'monthly':
+        return amountCents;
+      case 'quarterly':
+        return Math.round(amountCents / 3);
+      case 'yearly':
+        return Math.round(amountCents / 12);
+    }
+  }
+
+  const recurringSummary = computed(() => {
+    const now = new Date();
+    const plus7 = new Date(now);
+    plus7.setDate(now.getDate() + 7);
+    const plus7Ymd = toLocalDateKey(plus7.toISOString());
+
+    let monthlyFixedCommitmentCents = 0;
+    let monthlyRecurringIncomeCents = 0;
+    let upcoming7DaysCents = 0;
+    let upcoming7DaysCount = 0;
+    let activeSubscriptionsCount = 0;
+    let activeDirectDebitsCount = 0;
+    let activeIncomeRulesCount = 0;
+
+    for (const rule of recurringRules.value) {
+      if (!rule.active) continue;
+      const accountCents = getRuleAccountCents(rule);
+      const monthlyCents = normalizeMonthlyCents(accountCents, rule.frequency);
+
+      if (rule.type === 'expense') {
+        monthlyFixedCommitmentCents += monthlyCents;
+        const nextYmd = rule.next_run_date.slice(0, 10);
+        if (nextYmd && nextYmd <= plus7Ymd) {
+          upcoming7DaysCents += accountCents;
+          upcoming7DaysCount += 1;
+        }
+      } else {
+        monthlyRecurringIncomeCents += monthlyCents;
+      }
+
+      if (rule.kind === 'subscription') {
+        activeSubscriptionsCount += 1;
+      } else if (rule.kind === 'direct_debit' || rule.kind === 'installment') {
+        activeDirectDebitsCount += 1;
+      } else if (rule.kind === 'recurring_income') {
+        activeIncomeRulesCount += 1;
+      }
+    }
+
+    return {
+      monthlyFixedCommitmentCents,
+      monthlyRecurringIncomeCents,
+      upcoming7DaysCents,
+      upcoming7DaysCount,
+      activeSubscriptionsCount,
+      activeDirectDebitsCount,
+      activeIncomeRulesCount,
+    };
   });
 
   const accountBalancesCents = computed<Map<string, number>>(() => {
@@ -830,17 +928,237 @@ export const useFinanceStore = defineStore('finance', () => {
     await loadFromDexie();
   }
 
+  async function createRecurringRule(input: {
+    account: string;
+    category: string;
+    name: string;
+    kind: RecurringKind;
+    type: RecurringRuleType;
+    originalAmountCents: number;
+    originalCurrency: SupportedCurrency;
+    exchangeRateMicros: number;
+    frequency: RecurringFrequency;
+    billingDay: number;
+    nextRunDateYmd: string;
+    active: boolean;
+    autoPost: boolean;
+    note?: string;
+  }): Promise<RecurringRule> {
+    const uid = pb.authStore.record?.id;
+    if (!uid) throw new Error('Utente non autenticato');
+
+    const safeAmount = Math.trunc(input.originalAmountCents);
+    if (!Number.isSafeInteger(safeAmount) || safeAmount < 1) {
+      throw new Error('Importo non valido');
+    }
+
+    const safeDay = Math.min(31, Math.max(1, Math.trunc(input.billingDay || 1)));
+    const safeRateMicros =
+      input.originalCurrency === 'EUR'
+        ? 1_000_000
+        : Math.max(1, Math.trunc(input.exchangeRateMicros || 1_000_000));
+    const id = generatePbId();
+    const nowIso = new Date().toISOString();
+    const nextRunDateIso = `${input.nextRunDateYmd.slice(0, 10)} 00:00:00.000Z`;
+
+    const rule: RecurringRule = {
+      id,
+      user: uid,
+      account: input.account,
+      category: input.category,
+      name: input.name.trim().slice(0, 80),
+      kind: input.kind,
+      type: input.type,
+      original_amount: safeAmount,
+      original_currency: input.originalCurrency,
+      exchange_rate_micros: safeRateMicros,
+      frequency: input.frequency,
+      billing_day: safeDay,
+      next_run_date: nextRunDateIso,
+      active: input.active,
+      auto_post: input.autoPost,
+      note: (input.note ?? '').trim().slice(0, 240),
+      created: nowIso,
+      updated: nowIso,
+    };
+
+    await db.recurring_rules.put(rule);
+    await syncEngine.enqueueMutation({
+      id,
+      collection: 'recurring_rules',
+      operation: 'create',
+      payload: {
+        id: rule.id,
+        user: rule.user,
+        account: rule.account,
+        category: rule.category,
+        name: rule.name,
+        kind: rule.kind,
+        type: rule.type,
+        original_amount: rule.original_amount,
+        original_currency: rule.original_currency,
+        exchange_rate_micros: rule.exchange_rate_micros,
+        frequency: rule.frequency,
+        billing_day: rule.billing_day,
+        next_run_date: rule.next_run_date,
+        active: rule.active,
+        auto_post: rule.auto_post,
+        note: rule.note,
+      },
+    });
+
+    await loadFromDexie();
+    void syncEngine.syncAll();
+    return rule;
+  }
+
+  async function updateRecurringRule(
+    id: string,
+    input: {
+      account: string;
+      category: string;
+      name: string;
+      kind: RecurringKind;
+      type: RecurringRuleType;
+      originalAmountCents: number;
+      originalCurrency: SupportedCurrency;
+      exchangeRateMicros: number;
+      frequency: RecurringFrequency;
+      billingDay: number;
+      nextRunDateYmd: string;
+      active: boolean;
+      autoPost: boolean;
+      note?: string;
+    },
+  ): Promise<RecurringRule | null> {
+    const existing = await db.recurring_rules.get(id);
+    if (!existing) return null;
+
+    const safeAmount = Math.trunc(input.originalAmountCents);
+    if (!Number.isSafeInteger(safeAmount) || safeAmount < 1) {
+      throw new Error('Importo non valido');
+    }
+
+    const safeDay = Math.min(31, Math.max(1, Math.trunc(input.billingDay || 1)));
+    const safeRateMicros =
+      input.originalCurrency === 'EUR'
+        ? 1_000_000
+        : Math.max(1, Math.trunc(input.exchangeRateMicros || 1_000_000));
+    const nowIso = new Date().toISOString();
+    const nextRunDateIso = `${input.nextRunDateYmd.slice(0, 10)} 00:00:00.000Z`;
+
+    const updated: RecurringRule = {
+      ...existing,
+      account: input.account,
+      category: input.category,
+      name: input.name.trim().slice(0, 80),
+      kind: input.kind,
+      type: input.type,
+      original_amount: safeAmount,
+      original_currency: input.originalCurrency,
+      exchange_rate_micros: safeRateMicros,
+      frequency: input.frequency,
+      billing_day: safeDay,
+      next_run_date: nextRunDateIso,
+      active: input.active,
+      auto_post: input.autoPost,
+      note: (input.note ?? '').trim().slice(0, 240),
+      updated: nowIso,
+    };
+
+    await db.recurring_rules.put(updated);
+    await syncEngine.enqueueMutation({
+      id: existing.id,
+      collection: 'recurring_rules',
+      operation: 'update',
+      payload: {
+        account: updated.account,
+        category: updated.category,
+        name: updated.name,
+        kind: updated.kind,
+        type: updated.type,
+        original_amount: updated.original_amount,
+        original_currency: updated.original_currency,
+        exchange_rate_micros: updated.exchange_rate_micros,
+        frequency: updated.frequency,
+        billing_day: updated.billing_day,
+        next_run_date: updated.next_run_date,
+        active: updated.active,
+        auto_post: updated.auto_post,
+        note: updated.note,
+      },
+    });
+
+    await loadFromDexie();
+    void syncEngine.syncAll();
+    return updated;
+  }
+
+  async function toggleRecurringRuleActive(id: string): Promise<void> {
+    const existing = await db.recurring_rules.get(id);
+    if (!existing) return;
+
+    const nextActive = !existing.active;
+    const nowIso = new Date().toISOString();
+    const updated: RecurringRule = {
+      ...existing,
+      active: nextActive,
+      updated: nowIso,
+    };
+
+    await db.recurring_rules.put(updated);
+    await syncEngine.enqueueMutation({
+      id: existing.id,
+      collection: 'recurring_rules',
+      operation: 'update',
+      payload: {
+        active: nextActive,
+      },
+    });
+
+    await loadFromDexie();
+  }
+
+  async function deleteRecurringRule(id: string): Promise<void> {
+    const existing = await db.recurring_rules.get(id);
+    if (!existing) return;
+
+    await db.recurring_rules.delete(id);
+    await syncEngine.enqueueMutation({
+      id,
+      collection: 'recurring_rules',
+      operation: 'delete',
+      payload: {},
+    });
+
+    await loadFromDexie();
+  }
+
+  async function triggerRunDueRules(
+    ruleId?: string,
+  ): Promise<{ processedRules: number; createdTransactions: number }> {
+    await syncEngine.flushOutbox();
+    const result = await syncEngine.runDueRecurringRules(ruleId);
+    await syncEngine.pullIncrementalChanges();
+    await loadFromDexie();
+    return result;
+  }
+
   return {
     accounts,
     categories,
     transactions,
     budgets,
+    recurringRules,
     pendingOutboxIds,
     syncStatus,
     activeAccounts,
     archivedAccounts,
     categoryById,
     accountById,
+    recurringRuleById,
+    recurringSummary,
+    getRuleAccountCents,
     accountBalancesCents,
     displayedBalanceCents,
     filteredTransactions,
@@ -867,5 +1185,10 @@ export const useFinanceStore = defineStore('finance', () => {
     toggleArchiveAccount,
     upsertBudget,
     deleteBudget,
+    createRecurringRule,
+    updateRecurringRule,
+    toggleRecurringRuleActive,
+    deleteRecurringRule,
+    triggerRunDueRules,
   };
 });

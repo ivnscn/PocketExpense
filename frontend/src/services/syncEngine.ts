@@ -6,6 +6,7 @@ import type {
   Budget,
   Category,
   OutboxEntry,
+  RecurringRule,
   SyncCollectionName,
   Transaction,
 } from '@/types/models';
@@ -28,13 +29,14 @@ const SYNC_COLLECTIONS: readonly SyncCollectionName[] = [
   'categories',
   'transactions',
   'budgets',
+  'recurring_rules',
 ] as const;
 
 const MAX_RETRIES = 5;
 
 class SyncEngine {
   private listeners = new Set<SyncListener>();
-  private isFlushing = false;
+  private flushPromise: Promise<void> | null = null;
   private flushQueued = false;
   private isPulling = false;
   private realtimeActive = false;
@@ -164,6 +166,9 @@ class SyncEngine {
       case 'budgets':
         await db.budgets.put(record as unknown as Budget);
         break;
+      case 'recurring_rules':
+        await db.recurring_rules.put(record as unknown as RecurringRule);
+        break;
     }
   }
 
@@ -181,6 +186,9 @@ class SyncEngine {
       case 'budgets':
         await db.budgets.delete(id);
         break;
+      case 'recurring_rules':
+        await db.recurring_rules.delete(id);
+        break;
     }
   }
 
@@ -197,13 +205,15 @@ class SyncEngine {
         return db.transactions.get(id);
       case 'budgets':
         return db.budgets.get(id);
+      case 'recurring_rules':
+        return db.recurring_rules.get(id);
     }
   }
 
   async flushOutbox(): Promise<void> {
-    if (this.isFlushing) {
+    if (this.flushPromise) {
       this.flushQueued = true;
-      return;
+      return this.flushPromise;
     }
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -216,103 +226,117 @@ class SyncEngine {
       return;
     }
 
-    this.isFlushing = true;
-    this.state = 'syncing';
-    this.lastError = null;
-    await this.emitStatus(false);
-
-    let anySynced = false;
-
+    this.flushPromise = this.runFlushLoop();
     try {
-      const entries = await db.outbox.orderBy('seq').toArray();
-      const actionable = entries.filter(
-        (e) => e.status === 'pending' || (e.status === 'failed' && e.retryCount < MAX_RETRIES),
-      );
+      await this.flushPromise;
+    } finally {
+      this.flushPromise = null;
+    }
+  }
 
-      for (const entry of actionable) {
-        if (entry.seq === undefined) continue;
-        await db.outbox.update(entry.seq, { status: 'syncing' });
+  private async runFlushLoop(): Promise<void> {
+    do {
+      this.flushQueued = false;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        this.state = 'offline';
+        await this.emitStatus(false);
+        return;
+      }
+      if (!pb.authStore.isValid) {
+        return;
+      }
 
-        try {
-          if (entry.operation === 'create') {
-            const body = this.buildRequestBody('create', entry.payload, entry.receiptBlob);
-            try {
-              const created = await pb.collection(entry.collection).create(body);
-              await this.upsertLocalRecord(entry.collection, created);
-            } catch (err) {
-              if (err instanceof ClientResponseError && err.status === 400) {
-                // Idempotent duplicate check: see if record with this 15-char ID already exists
-                try {
-                  const existing = await pb.collection(entry.collection).getOne(entry.id);
-                  await this.upsertLocalRecord(entry.collection, existing);
-                } catch {
+      this.state = 'syncing';
+      this.lastError = null;
+      await this.emitStatus(false);
+
+      let anySynced = false;
+
+      try {
+        const entries = await db.outbox.orderBy('seq').toArray();
+        const actionable = entries.filter(
+          (e) => e.status === 'pending' || (e.status === 'failed' && e.retryCount < MAX_RETRIES),
+        );
+
+        for (const entry of actionable) {
+          if (entry.seq === undefined) continue;
+          await db.outbox.update(entry.seq, { status: 'syncing' });
+
+          try {
+            if (entry.operation === 'create') {
+              const body = this.buildRequestBody('create', entry.payload, entry.receiptBlob);
+              try {
+                const created = await pb.collection(entry.collection).create(body);
+                await this.upsertLocalRecord(entry.collection, created);
+              } catch (err) {
+                if (err instanceof ClientResponseError && err.status === 400) {
+                  // Idempotent duplicate check: see if record with this 15-char ID already exists
+                  try {
+                    const existing = await pb.collection(entry.collection).getOne(entry.id);
+                    await this.upsertLocalRecord(entry.collection, existing);
+                  } catch {
+                    throw err;
+                  }
+                } else {
                   throw err;
                 }
-              } else {
-                throw err;
               }
-            }
-          } else if (entry.operation === 'update') {
-            const body = this.buildRequestBody('update', entry.payload, entry.receiptBlob);
-            try {
-              const updated = await pb.collection(entry.collection).update(entry.id, body);
-              await this.upsertLocalRecord(entry.collection, updated);
-            } catch (err) {
-              if (err instanceof ClientResponseError && err.status === 404) {
-                await this.deleteLocalRecord(entry.collection, entry.id);
-              } else {
-                throw err;
+            } else if (entry.operation === 'update') {
+              const body = this.buildRequestBody('update', entry.payload, entry.receiptBlob);
+              try {
+                const updated = await pb.collection(entry.collection).update(entry.id, body);
+                await this.upsertLocalRecord(entry.collection, updated);
+              } catch (err) {
+                if (err instanceof ClientResponseError && err.status === 404) {
+                  await this.deleteLocalRecord(entry.collection, entry.id);
+                } else {
+                  throw err;
+                }
               }
-            }
-          } else if (entry.operation === 'delete') {
-            try {
-              await pb.collection(entry.collection).delete(entry.id);
-            } catch (err) {
-              if (!(err instanceof ClientResponseError && err.status === 404)) {
-                throw err;
+            } else if (entry.operation === 'delete') {
+              try {
+                await pb.collection(entry.collection).delete(entry.id);
+              } catch (err) {
+                if (!(err instanceof ClientResponseError && err.status === 404)) {
+                  throw err;
+                }
               }
+              await this.deleteLocalRecord(entry.collection, entry.id);
             }
-            await this.deleteLocalRecord(entry.collection, entry.id);
+
+            await db.outbox.delete(entry.seq);
+            anySynced = true;
+          } catch (err) {
+            const errorMessage = err instanceof Error ? err.message : String(err);
+            const nextRetries = entry.retryCount + 1;
+            const isOfflineErr =
+              err instanceof ClientResponseError && err.status === 0;
+
+            await db.outbox.update(entry.seq, {
+              status: isOfflineErr ? 'pending' : nextRetries >= MAX_RETRIES ? 'failed' : 'pending',
+              retryCount: nextRetries,
+              lastError: errorMessage,
+            });
+
+            if (isOfflineErr) {
+              this.state = 'offline';
+              break;
+            }
+            this.lastError = errorMessage;
           }
+        }
 
-          await db.outbox.delete(entry.seq);
-          anySynced = true;
-        } catch (err) {
-          const errorMessage = err instanceof Error ? err.message : String(err);
-          const nextRetries = entry.retryCount + 1;
-          const isOfflineErr =
-            err instanceof ClientResponseError && err.status === 0;
-
-          await db.outbox.update(entry.seq, {
-            status: isOfflineErr ? 'pending' : nextRetries >= MAX_RETRIES ? 'failed' : 'pending',
-            retryCount: nextRetries,
-            lastError: errorMessage,
-          });
-
-          if (isOfflineErr) {
-            this.state = 'offline';
-            break;
+        if (this.state !== 'offline') {
+          const remainingFailed = await db.outbox.where('status').equals('failed').count();
+          this.state = remainingFailed > 0 ? 'error' : 'idle';
+          if (anySynced) {
+            this.lastSyncedAt = new Date().toISOString();
           }
-          this.lastError = errorMessage;
         }
+      } finally {
+        await this.emitStatus(anySynced);
       }
-
-      if (this.state !== 'offline') {
-        const remainingFailed = await db.outbox.where('status').equals('failed').count();
-        this.state = remainingFailed > 0 ? 'error' : 'idle';
-        if (anySynced) {
-          this.lastSyncedAt = new Date().toISOString();
-        }
-      }
-    } finally {
-      this.isFlushing = false;
-      await this.emitStatus(anySynced);
-
-      if (this.flushQueued) {
-        this.flushQueued = false;
-        void this.flushOutbox();
-      }
-    }
+    } while (this.flushQueued);
   }
 
   async pullIncrementalChanges(): Promise<void> {
@@ -407,8 +431,36 @@ class SyncEngine {
     }
   }
 
+  async runDueRecurringRules(
+    ruleId?: string,
+  ): Promise<{ processedRules: number; createdTransactions: number }> {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return { processedRules: 0, createdTransactions: 0 };
+    }
+    if (!pb.authStore.isValid) {
+      return { processedRules: 0, createdTransactions: 0 };
+    }
+
+    try {
+      const res = await pb.send<{
+        processedRules?: number;
+        createdTransactions?: number;
+      }>('/api/recurring/run-due', {
+        method: 'POST',
+        body: ruleId ? { ruleId } : {},
+      });
+      return {
+        processedRules: Number(res?.processedRules ?? 0),
+        createdTransactions: Number(res?.createdTransactions ?? 0),
+      };
+    } catch {
+      return { processedRules: 0, createdTransactions: 0 };
+    }
+  }
+
   async syncAll(): Promise<void> {
     await this.flushOutbox();
+    await this.runDueRecurringRules();
     await this.pullIncrementalChanges();
   }
 

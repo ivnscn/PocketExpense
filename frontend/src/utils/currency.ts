@@ -275,3 +275,103 @@ export function parseCurrencyInputToCents(raw: string): number | null {
   }
   return result;
 }
+
+/**
+ * Formats integer cents in a foreign currency (USD, GBP, CHF) or EUR
+ * using pure integer division/modulo for deterministic presentation.
+ * Examples:
+ * - (2000, 'USD') -> "$20,00 USD"
+ * - (2000, 'GBP') -> "£20,00 GBP"
+ * - (2000, 'CHF') -> "20,00 CHF"
+ */
+export function formatForeignCents(cents: number, currency: string): string {
+  const cur = (currency || 'EUR').toUpperCase();
+  if (cur === 'EUR') {
+    return formatCentsToEUR(cents);
+  }
+
+  const raw = Math.trunc(cents);
+  const safeCents = raw === 0 || Object.is(raw, -0) || Number.isNaN(raw) ? 0 : raw;
+  const sign = safeCents < 0 ? '-' : '';
+  const absCents = Math.abs(safeCents);
+  const units = Math.floor(absCents / 100);
+  const remCents = absCents % 100;
+  const formattedNumber = `${integerFormatter.format(units)},${String(remCents).padStart(2, '0')}`;
+
+  if (cur === 'USD') return `${sign}$${formattedNumber} USD`;
+  if (cur === 'GBP') return `${sign}£${formattedNumber} GBP`;
+  if (cur === 'CHF') return `${sign}${formattedNumber} CHF`;
+  return `${sign}${formattedNumber} ${cur}`;
+}
+
+/**
+ * Deterministic integer-only conversion using micros (rate * 1_000_000).
+ * Example: 2000 USD cents * 925000 micros / 1_000_000 = 1850 EUR cents.
+ */
+export function computeConvertedAmountCents(
+  originalAmountCents: number,
+  originalCurrency: string,
+  targetCurrency: string,
+  exchangeRateMicros?: number,
+): number {
+  const orig = Math.trunc(originalAmountCents || 0);
+  if (orig < 1) return 0;
+
+  const fromCur = (originalCurrency || 'EUR').toUpperCase();
+  const toCur = (targetCurrency || 'EUR').toUpperCase();
+  if (fromCur === toCur) {
+    return orig;
+  }
+
+  const rateMicros =
+    exchangeRateMicros && exchangeRateMicros > 0 ? Math.trunc(exchangeRateMicros) : 1_000_000;
+  return Math.max(1, Math.round((orig * rateMicros) / 1_000_000));
+}
+
+/**
+ * Parses a decimal exchange rate string (e.g. "0,9250" or "0.925") into integer micros (rate * 1_000_000)
+ * using pure string/integer arithmetic.
+ */
+export function parseExchangeRateToMicros(raw: string): number | null {
+  const cleaned = raw.trim().replace(/\s+/g, '');
+  if (!cleaned) return null;
+
+  const normalized = cleaned.replace(',', '.');
+  if (!/^\d+(\.\d+)?$/.test(normalized)) {
+    return null;
+  }
+
+  const parts = normalized.split('.');
+  const intStr = parts[0] ?? '0';
+  const fracStr = parts[1] ?? '';
+
+  const intVal = Number.parseInt(intStr, 10);
+  const sixDigits = fracStr.padEnd(6, '0').slice(0, 6);
+  let fracVal = Number.parseInt(sixDigits, 10);
+
+  if (fracStr.length > 6) {
+    const seventhDigit = Number.parseInt(fracStr[6] ?? '0', 10);
+    if (seventhDigit >= 5) {
+      fracVal += 1;
+    }
+  }
+
+  const totalMicros = intVal * 1_000_000 + fracVal;
+  if (!Number.isSafeInteger(totalMicros) || totalMicros < 1) {
+    return null;
+  }
+  return totalMicros;
+}
+
+/**
+ * Formats integer micros (e.g. 925000) into an editable string (e.g. "0,9250").
+ */
+export function formatMicrosToRateInput(micros: number): string {
+  const safe = Math.max(1, Math.trunc(micros || 1_000_000));
+  const intPart = Math.floor(safe / 1_000_000);
+  const trimmedFrac = String(safe % 1_000_000)
+    .padStart(6, '0')
+    .replace(/0+$/, '');
+  const displayFrac = trimmedFrac.length < 4 ? trimmedFrac.padEnd(4, '0') : trimmedFrac;
+  return `${intPart},${displayFrac}`;
+}

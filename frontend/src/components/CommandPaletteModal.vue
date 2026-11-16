@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   Moon,
   Paperclip,
+  Repeat,
   Search,
   Sun,
   Target,
@@ -76,6 +77,11 @@ function triggerNewTx(type: 'expense' | 'income' | 'transfer'): void {
 function triggerNewBudget(): void {
   uiStore.isCommandPaletteOpen = false;
   uiStore.openBudgetModal(null);
+}
+
+function triggerNewRecurring(): void {
+  uiStore.isCommandPaletteOpen = false;
+  uiStore.openRecurringModal(null, 'subscription');
 }
 
 function triggerToggleTheme(): void {
@@ -156,6 +162,14 @@ function selectTransaction(tx: Transaction): void {
               <button
                 type="button"
                 class="tactile-btn h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-semibold text-[var(--ink-primary)] flex items-center justify-center gap-1.5"
+                @click="triggerNewRecurring()"
+              >
+                <Repeat class="h-3.5 w-3.5 text-[#0066FF]" />
+                + Nuova ricorrenza
+              </button>
+              <button
+                type="button"
+                class="tactile-btn h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-semibold text-[var(--ink-primary)] flex items-center justify-center gap-1.5"
                 @click="triggerToggleTheme()"
               >
                 <Sun v-if="uiStore.isDark" class="h-3.5 w-3.5 text-[#D97706]" />
@@ -164,7 +178,7 @@ function selectTransaction(tx: Transaction): void {
               </button>
               <button
                 type="button"
-                class="tactile-btn h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-semibold text-[var(--ink-primary)] flex items-center justify-center gap-1.5 col-span-2 sm:col-span-2"
+                class="tactile-btn h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-semibold text-[var(--ink-primary)] flex items-center justify-center gap-1.5"
                 @click="triggerNewTx('transfer')"
               >
                 <ArrowLeftRight class="h-3.5 w-3.5" />

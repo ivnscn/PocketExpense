@@ -1,9 +1,9 @@
 import { defineStore } from 'pinia';
 import { computed, ref, watch } from 'vue';
-import type { TransactionType } from '@/types/models';
+import type { RecurringKind, TransactionType } from '@/types/models';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
-export type NavTab = 'home' | 'analytics' | 'budgets' | 'accounts';
+export type NavTab = 'home' | 'recurring' | 'analytics' | 'budgets' | 'accounts';
 
 const THEME_STORAGE_KEY = 'pocketexpense_theme';
 
@@ -89,6 +89,9 @@ export const useUiStore = defineStore('ui', () => {
   const editingBudgetId = ref<string | null>(null);
   const isAccountModalOpen = ref<boolean>(false);
   const editingAccountId = ref<string | null>(null);
+  const isRecurringModalOpen = ref<boolean>(false);
+  const editingRecurringRuleId = ref<string | null>(null);
+  const recurringModalInitialKind = ref<RecurringKind>('subscription');
   const previewReceiptTxId = ref<string | null>(null);
 
   function openQuickTransaction(type: TransactionType = 'expense'): void {
@@ -110,6 +113,20 @@ export const useUiStore = defineStore('ui', () => {
     isAccountModalOpen.value = true;
   }
 
+  function openRecurringModal(
+    ruleId: string | null = null,
+    initialKind: RecurringKind = 'subscription',
+  ): void {
+    editingRecurringRuleId.value = ruleId;
+    recurringModalInitialKind.value = initialKind;
+    isRecurringModalOpen.value = true;
+  }
+
+  function closeRecurringModal(): void {
+    isRecurringModalOpen.value = false;
+    editingRecurringRuleId.value = null;
+  }
+
   function openReceiptPreview(txId: string): void {
     previewReceiptTxId.value = txId;
   }
@@ -125,6 +142,8 @@ export const useUiStore = defineStore('ui', () => {
     editingBudgetId.value = null;
     isAccountModalOpen.value = false;
     editingAccountId.value = null;
+    isRecurringModalOpen.value = false;
+    editingRecurringRuleId.value = null;
     previewReceiptTxId.value = null;
     isIpadSidebarOpen.value = false;
   }
@@ -144,11 +163,16 @@ export const useUiStore = defineStore('ui', () => {
     editingBudgetId,
     isAccountModalOpen,
     editingAccountId,
+    isRecurringModalOpen,
+    editingRecurringRuleId,
+    recurringModalInitialKind,
     previewReceiptTxId,
     openQuickTransaction,
     closeQuickTransaction,
     openBudgetModal,
     openAccountModal,
+    openRecurringModal,
+    closeRecurringModal,
     openReceiptPreview,
     closeReceiptPreview,
     closeAllModals,
