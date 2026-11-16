@@ -14,10 +14,10 @@ import {
   Target,
   X,
 } from 'lucide-vue-next';
+import { formatCentsToEUR, parseCurrencyInputToCents } from '@/domain/money';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
 import type { Transaction } from '@/types/models';
-import { formatCentsToEUR, parseCurrencyInputToCents } from '@/utils/currency';
 import { resolveCategoryIcon } from '@/utils/icons';
 
 const financeStore = useFinanceStore();
@@ -49,14 +49,13 @@ const matchingTransactions = computed(() => {
       const cat = financeStore.categoryById.get(tx.category)?.name.toLowerCase() ?? '';
       const acc = financeStore.accountById.get(tx.account)?.name.toLowerCase() ?? '';
       const toAcc = financeStore.accountById.get(tx.to_account)?.name.toLowerCase() ?? '';
-      const note = tx.note.toLowerCase();
       const formattedEur = formatCentsToEUR(tx.amount).toLowerCase();
       const dotAmount = (tx.amount / 100).toFixed(2);
       const commaAmount = dotAmount.replace('.', ',');
       const wholeEuros = String(Math.floor(tx.amount / 100));
 
       const textMatch =
-        note.includes(q) ||
+        tx.note.toLowerCase().includes(q) ||
         cat.includes(q) ||
         acc.includes(q) ||
         toAcc.includes(q) ||
@@ -65,52 +64,75 @@ const matchingTransactions = computed(() => {
         commaAmount.includes(q) ||
         (wholeEuros.includes(q) && /^\d+$/.test(q));
 
-      const exactCentsMatch = parsedQueryCents !== null && parsedQueryCents === tx.amount;
-      return textMatch || exactCentsMatch;
+      return textMatch || (parsedQueryCents !== null && parsedQueryCents === tx.amount);
     })
     .slice(0, 8);
 });
 
-function triggerNewTx(type: 'expense' | 'income' | 'transfer'): void {
-  uiStore.isCommandPaletteOpen = false;
-  uiStore.openQuickTransaction(type);
-}
-
-function triggerNewBudget(): void {
-  uiStore.isCommandPaletteOpen = false;
-  uiStore.openBudgetModal(null);
-}
-
-function triggerNewRecurring(): void {
-  uiStore.isCommandPaletteOpen = false;
-  uiStore.openRecurringModal(null, 'subscription');
-}
-
-function triggerToggleTheme(): void {
-  uiStore.cycleThemeMode();
-  uiStore.isCommandPaletteOpen = false;
-}
-
-function triggerSecurityVault(): void {
-  uiStore.isCommandPaletteOpen = false;
-  uiStore.openSecurityVaultModal();
-}
-
-function triggerCustomization(): void {
-  uiStore.isCommandPaletteOpen = false;
-  uiStore.openCustomization('categories');
-}
+const quickActions = computed(() => [
+  {
+    id: 'expense',
+    label: '+ Nuova spesa',
+    icon: ArrowUpRight,
+    iconClass: 'text-[#0066FF]',
+    run: () => { uiStore.isCommandPaletteOpen = false; uiStore.openQuickTransaction('expense'); },
+  },
+  {
+    id: 'income',
+    label: '+ Nuova entrata',
+    icon: ArrowDownLeft,
+    iconClass: 'text-[#0D9488]',
+    run: () => { uiStore.isCommandPaletteOpen = false; uiStore.openQuickTransaction('income'); },
+  },
+  {
+    id: 'budget',
+    label: 'Nuovo budget',
+    icon: Target,
+    iconClass: 'text-[#0066FF]',
+    run: () => { uiStore.isCommandPaletteOpen = false; uiStore.openBudgetModal(null); },
+  },
+  {
+    id: 'recurring',
+    label: '+ Nuova ricorrenza',
+    icon: Repeat,
+    iconClass: 'text-[#0066FF]',
+    run: () => { uiStore.isCommandPaletteOpen = false; uiStore.openRecurringModal(null, 'subscription'); },
+  },
+  {
+    id: 'theme',
+    label: 'Cambia tema',
+    icon: uiStore.isDark ? Sun : Moon,
+    iconClass: uiStore.isDark ? 'text-[#D97706]' : 'text-[#0066FF]',
+    run: () => { uiStore.cycleThemeMode(); uiStore.isCommandPaletteOpen = false; },
+  },
+  {
+    id: 'transfer',
+    label: 'Giroconto tra conti',
+    icon: ArrowLeftRight,
+    iconClass: '',
+    run: () => { uiStore.isCommandPaletteOpen = false; uiStore.openQuickTransaction('transfer'); },
+  },
+  {
+    id: 'vault',
+    label: 'Sicurezza E2EE',
+    icon: ShieldCheck,
+    iconClass: 'text-[#0D9488]',
+    run: () => { uiStore.isCommandPaletteOpen = false; uiStore.openSecurityVaultModal(); },
+  },
+  {
+    id: 'customize',
+    label: 'Personalizza',
+    icon: SlidersHorizontal,
+    iconClass: 'text-[#0066FF]',
+    run: () => { uiStore.isCommandPaletteOpen = false; uiStore.openCustomization('categories'); },
+  },
+]);
 
 function selectTransaction(tx: Transaction): void {
   uiStore.isCommandPaletteOpen = false;
-  if (tx.receipt) {
-    uiStore.openReceiptPreview(tx.id);
-    return;
-  }
+  if (tx.receipt) { uiStore.openReceiptPreview(tx.id); return; }
   uiStore.activeTab = 'home';
-  if (tx.account) {
-    uiStore.selectedAccountId = tx.account;
-  }
+  if (tx.account) uiStore.selectedAccountId = tx.account;
 }
 </script>
 
@@ -148,69 +170,14 @@ function selectTransaction(tx: Transaction): void {
             </div>
             <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
               <button
+                v-for="action in quickActions"
+                :key="action.id"
                 type="button"
                 class="tactile-btn h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-semibold text-[var(--ink-primary)] flex items-center justify-center gap-1.5"
-                @click="triggerNewTx('expense')"
+                @click="action.run()"
               >
-                <ArrowUpRight class="h-3.5 w-3.5 text-[#0066FF]" />
-                + Nuova spesa
-              </button>
-              <button
-                type="button"
-                class="tactile-btn h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-semibold text-[var(--ink-primary)] flex items-center justify-center gap-1.5"
-                @click="triggerNewTx('income')"
-              >
-                <ArrowDownLeft class="h-3.5 w-3.5 text-[#0D9488]" />
-                + Nuova entrata
-              </button>
-              <button
-                type="button"
-                class="tactile-btn h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-semibold text-[var(--ink-primary)] flex items-center justify-center gap-1.5"
-                @click="triggerNewBudget()"
-              >
-                <Target class="h-3.5 w-3.5 text-[#0066FF]" />
-                Nuovo budget
-              </button>
-              <button
-                type="button"
-                class="tactile-btn h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-semibold text-[var(--ink-primary)] flex items-center justify-center gap-1.5"
-                @click="triggerNewRecurring()"
-              >
-                <Repeat class="h-3.5 w-3.5 text-[#0066FF]" />
-                + Nuova ricorrenza
-              </button>
-              <button
-                type="button"
-                class="tactile-btn h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-semibold text-[var(--ink-primary)] flex items-center justify-center gap-1.5"
-                @click="triggerToggleTheme()"
-              >
-                <Sun v-if="uiStore.isDark" class="h-3.5 w-3.5 text-[#D97706]" />
-                <Moon v-else class="h-3.5 w-3.5 text-[#0066FF]" />
-                Cambia tema
-              </button>
-              <button
-                type="button"
-                class="tactile-btn h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-semibold text-[var(--ink-primary)] flex items-center justify-center gap-1.5"
-                @click="triggerNewTx('transfer')"
-              >
-                <ArrowLeftRight class="h-3.5 w-3.5" />
-                Giroconto tra conti
-              </button>
-              <button
-                type="button"
-                class="tactile-btn h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-semibold text-[var(--ink-primary)] flex items-center justify-center gap-1.5"
-                @click="triggerSecurityVault()"
-              >
-                <ShieldCheck class="h-3.5 w-3.5 text-[#0D9488]" />
-                Sicurezza E2EE
-              </button>
-              <button
-                type="button"
-                class="tactile-btn h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-semibold text-[var(--ink-primary)] flex items-center justify-center gap-1.5"
-                @click="triggerCustomization()"
-              >
-                <SlidersHorizontal class="h-3.5 w-3.5 text-[#0066FF]" />
-                Personalizza
+                <component :is="action.icon" class="h-3.5 w-3.5" :class="action.iconClass" />
+                {{ action.label }}
               </button>
             </div>
           </div>
@@ -219,10 +186,7 @@ function selectTransaction(tx: Transaction): void {
             <div class="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
               Movimenti
             </div>
-            <div
-              v-if="matchingTransactions.length === 0"
-              class="px-3 py-4 text-center text-xs text-[var(--ink-muted)]"
-            >
+            <div v-if="matchingTransactions.length === 0" class="px-3 py-4 text-center text-xs text-[var(--ink-muted)]">
               Nessun risultato trovato
             </div>
             <div v-else class="space-y-1">
@@ -234,9 +198,7 @@ function selectTransaction(tx: Transaction): void {
                 @click="selectTransaction(tx)"
               >
                 <div class="flex items-center gap-2.5 min-w-0">
-                  <span
-                    class="h-8 w-8 rounded-xl flex items-center justify-center shrink-0 bg-[var(--surface-subtle)]"
-                  >
+                  <span class="h-8 w-8 rounded-xl flex items-center justify-center shrink-0 bg-[var(--surface-subtle)]">
                     <ArrowLeftRight v-if="tx.type === 'transfer'" class="h-4 w-4 text-[var(--ink-primary)]" />
                     <component
                       :is="resolveCategoryIcon(financeStore.categoryById.get(tx.category)?.icon)"

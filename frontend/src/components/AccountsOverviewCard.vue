@@ -1,15 +1,9 @@
 <script setup lang="ts">
-import {
-  Archive,
-  ArchiveRestore,
-  ArrowLeftRight,
-  Pencil,
-  Plus,
-} from 'lucide-vue-next';
+import { Archive, ArchiveRestore, ArrowLeftRight, Pencil, Plus } from 'lucide-vue-next';
+import { formatCentsToEUR } from '@/domain/money';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
 import type { Account } from '@/types/models';
-import { formatCentsToEUR } from '@/utils/currency';
 import { resolveCategoryIcon } from '@/utils/icons';
 
 const financeStore = useFinanceStore();

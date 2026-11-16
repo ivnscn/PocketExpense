@@ -61,13 +61,13 @@ The app is used equally across **iPhone, iPad, and Mac**. Never build a mobile-o
 ## 5. Code Maintainability, Modularity & File Size Budgets (Strict)
 Code MUST remain human-readable, modular, and strictly separated by responsibility:
 - **Hard File Line Budgets:**
-  - **Vue Components & Views (`*.vue`):** Soft limit `220 lines`, hard ceiling `300 lines`. Extract complex sections, modals, forms, and list rows into focused sub-components (`src/components/<domain>/`) and extract stateful logic into composables (`src/composables/use*.ts`).
-  - **TypeScript Modules, Stores & Services (`*.ts`):** Soft limit `200 lines`, hard ceiling `280 lines`. Split monolithic stores or sync engines by domain or pipeline stage (e.g., `outbox.ts`, `deltaPull.ts`, `realtime.ts`).
-  - **PocketBase Hooks (`pb_hooks/*.pb.js`):** Keep `main.pb.js` as a thin entrypoint registering modules loaded via `require(`${__hooks}/modules/...`)` (e.g., `securityHeaders.js`, `userSeed.js`, `recurringCron.js`).
-- **Strict Separation of Concerns:**
+  - **Vue SFC (`*.vue`) ceiling:** Max `300 lines` (target `< 220 lines`). Decompose large views and modals into focused domain sub-components (`frontend/src/components/<domain>/`) and `use*.ts` composables (`frontend/src/composables/use*.ts`).
+  - **TypeScript (`*.ts`) ceiling:** Max `280 lines` (target `< 200 lines`). Split large stores, crypto modules, and sync engines into single-responsibility modules (e.g., `outboxFlush.ts`, `deltaPull.ts`, `realtimeSubscriber.ts`).
+  - **PocketBase Hooks (`pb_hooks/`):** Keep `pb_hooks/main.pb.js` concise (`< 80 lines`) as a thin entrypoint, splitting hook logic into modular CommonJS files inside `pb_hooks/modules/` (`securityMiddleware.js`, `userSeed.js`, `recurringEngine.js`) loaded via `require(`${__hooks}/modules/...`)` inside each callback.
+- **Clean Architecture Boundaries & Strict Separation of Concerns:**
   - `.vue` components handle **presentation and user interaction only**—never raw IndexedDB/Dexie queries, Web Crypto primitives, or multi-step currency/date math.
-  - Pure domain logic (integer-cent arithmetic, currency conversion, date clamping, validation) MUST live in pure, side-effect-free TypeScript functions under `src/domain/` with zero Vue/Pinia imports.
-- **No Dead Code or Duplicate Helpers:** Consolidate repeated formatting, icon mapping, and modal boilerplate into shared utilities and base UI primitives (`GlassModal`, `GlassSelect`, `CurrencyInput`).
+  - Pure domain logic (integer-cent math, currency conversion, recurring date clamping, validation) MUST live exclusively in pure, side-effect-free TypeScript modules under `frontend/src/domain/` (`money.ts`, `recurrence.ts`, `taxonomy.ts`, `validation.ts`) without Vue, Pinia, Dexie, or PocketBase dependencies.
+- **No Dead Code or Duplicate Helpers:** Consolidate repeated formatting, icon mapping, and modal boilerplate into shared utilities and base UI primitives (`GlassModal`, `GlassSelect`, `CurrencyInput`, `TactileKeypad`).
 
 ---
 
@@ -78,6 +78,7 @@ Code MUST remain human-readable, modular, and strictly separated by responsibili
    - Offline storage/Sync/Service Worker → Load `.agents/skills/pwa-offline-sync/SKILL.md`.
 2. **No Mock Data in Production Paths:** Seed realistic development fixtures only via a dedicated `./pb_hooks` dev-seed command or script, never hardcoded inside Vue components.
 3. **Definition of Done:**
+   - All `.vue`, `.ts`, and `pb_hooks/main.pb.js` files strictly comply with Section 5 file-size budgets.
    - All TypeScript types compile cleanly (`npm run type-check`).
    - Vite production bundle builds cleanly (`npm run build`).
    - Docker image builds cleanly (`docker compose build`) and container passes `/api/health` check with persistent `pb_data` volume mounted.
