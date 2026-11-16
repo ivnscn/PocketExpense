@@ -76,7 +76,7 @@ Apply Liquid Glass **only to floating chrome, navigation bars, modals, and quick
 ### A. Hero Balance & Quick Action Cluster
 
 - Centered on iPhone, left-aligned inside a bento card on iPad/Mac.
-- Account selector pill at top (`Tutti i conti ▾`, `Conto Principale`, `Carta`).
+- Account selector pill at top (`Tutti i conti`, `Conto Principale`, `Carta`) using `GlassSelect` (`variant="pill"`).
 - Large hero balance + compact monthly net cashflow badge (`+340,00 € questo mese`).
 - **Circular Quick-Action Row (3 to 4 buttons max):** `48×48px` circular glass/tonal buttons with crisp `20px` outline icons (Lucide/SF-style) and concise 1-word labels underneath (`+ Spesa`, `+ Entrata`, `Giroconto`, `Budget`).
 
@@ -91,6 +91,13 @@ Apply Liquid Glass **only to floating chrome, navigation bars, modals, and quick
 ### C. Budget Progress Cards
 
 - Clean card showing Category Icon + Name, `Speso / Limite` in tabular figures, and an `8px` rounded-full progress track with smooth spring width transition (`transition: width 350ms cubic-bezier(0.22, 1, 0.36, 1)`).
+
+### D. Custom Liquid Glass Dropdowns (`GlassSelect`)
+
+- **Ban Native `<select>` & Text Chevrons:** NEVER use raw browser `<select>` elements or literal `▼` / `▾` characters inside select triggers or pills. Always use `@/components/ui/GlassSelect.vue`.
+- **Trigger Anatomy:** Crisp single `ChevronDown` icon (`16px`, `shrink-0`, `pointer-events-none`, rotating smoothly `180deg` when open), balanced horizontal padding (`px-3.5 py-2.5` for input variant, `px-4 py-2` for pill variant), and fixed height (`h-10`/`h-11` inputs, `h-9` pill) with zero vertical height jump.
+- **Liquid Glass Popover:** Render options inside `<Teleport to="body">` with `.liquid-glass`, `rounded-2xl`, `p-1.5`, `z-50` (and high stacking above modal backdrops), dynamically flipping upward when near the bottom viewport edge.
+- **Option Rows & Accessibility:** Minimum height `40px` desktop / `44px` touch, supporting optional leading icon or color dot, truncated label, optional tabular trailing badge, and Cobalt/Teal `Check` icon on the selected item. Provide `role="combobox"` / `role="listbox"`, `ArrowUp` / `ArrowDown` / `Home` / `End` navigation, `Enter` / `Space` selection, `Esc` dismissal, and click-outside closing.
 
 ## 5. Multi-Device Adaptive Blueprint (Mac, iPad, iPhone)
 

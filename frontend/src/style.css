@@ -1,0 +1,123 @@
+@import "tailwindcss";
+
+@theme {
+  --breakpoint-xl: 75rem;
+}
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --canvas-bg: #F4F5F7;
+  --ink-primary: #111827;
+  --ink-secondary: #4B5563;
+  --ink-muted: #6B7280;
+  --accent-primary: #0066FF;
+  --glass-bg: rgba(255, 255, 255, 0.84);
+  --glass-border: rgba(255, 255, 255, 0.65);
+  --glass-shadow: 0 8px 32px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --popover-glass-bg: rgba(242, 244, 248, 0.96);
+  --popover-glass-border: rgba(255, 255, 255, 0.92);
+  --popover-glass-shadow: 0 20px 48px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.98);
+  --card-surface: #FFFFFF;
+  --card-border: rgba(15, 23, 42, 0.06);
+  --surface-subtle: #EEF0F4;
+}
+
+.dark {
+  --canvas-bg: #0B0D10;
+  --ink-primary: #F9FAFB;
+  --ink-secondary: #D1D5DB;
+  --ink-muted: #9CA3AF;
+  --accent-primary: #3B82F6;
+  --glass-bg: rgba(24, 28, 36, 0.82);
+  --glass-border: rgba(255, 255, 255, 0.16);
+  --glass-shadow: 0 12px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --popover-glass-bg: rgba(22, 26, 35, 0.95);
+  --popover-glass-border: rgba(255, 255, 255, 0.20);
+  --popover-glass-shadow: 0 22px 50px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --card-surface: #14171D;
+  --card-border: rgba(255, 255, 255, 0.08);
+  --surface-subtle: #1C2029;
+}
+
+html,
+body {
+  background-color: var(--canvas-bg);
+  color: var(--ink-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: contain;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.liquid-glass {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  backdrop-filter: blur(28px) saturate(185%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+}
+
+.liquid-glass-popover {
+  background: var(--popover-glass-bg);
+  -webkit-backdrop-filter: blur(40px) saturate(200%);
+  backdrop-filter: blur(40px) saturate(200%);
+  border: 1px solid var(--popover-glass-border);
+  box-shadow: var(--popover-glass-shadow);
+}
+
+.fintech-card {
+  background-color: var(--card-surface);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.dark .fintech-card {
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+}
+
+.tactile-btn {
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms ease, opacity 150ms ease;
+}
+
+@media (hover: hover) {
+  .tactile-btn:hover:not(:disabled) {
+    transform: scale(1.015);
+  }
+  .interactive-card:hover {
+    transform: translateY(-1px);
+  }
+}
+
+.tactile-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.interactive-card {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease;
+}
+
+.budget-track-fill {
+  transition: width 350ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Custom subtle scrollbars */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tactile-btn,
+  .interactive-card,
+  .budget-track-fill {
+    transition: none !important;
+    transform: none !important;
+  }
+}
