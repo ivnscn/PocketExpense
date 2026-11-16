@@ -174,6 +174,7 @@ function processDueRecurringRules(app, options) {
         txRecord.set("to_account", "");
         txRecord.set("category", rule.getString("category"));
         txRecord.set("type", rule.getString("type"));
+        txRecord.set("expense_type", rule.getString("expense_type") || "");
         txRecord.set("amount", accountAmountCents);
         txRecord.set("date", `${occurrenceDate} 12:00:00.000Z`);
         txRecord.set("note", composedNote.slice(0, 240));

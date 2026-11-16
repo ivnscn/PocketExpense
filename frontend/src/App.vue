@@ -14,10 +14,13 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Sun,
+  Tag,
   Target,
   Wallet,
   WifiOff,
+  X,
 } from 'lucide-vue-next';
 import AccountsOverviewCard from '@/components/AccountsOverviewCard.vue';
 import AnalyticsView from '@/components/AnalyticsView.vue';
@@ -26,6 +29,7 @@ import BudgetAccountModals from '@/components/BudgetAccountModals.vue';
 import BudgetProgressCard from '@/components/BudgetProgressCard.vue';
 import CashflowChartCard from '@/components/CashflowChartCard.vue';
 import CommandPaletteModal from '@/components/CommandPaletteModal.vue';
+import CustomizationView from '@/components/CustomizationView.vue';
 import HeroBalanceCard from '@/components/HeroBalanceCard.vue';
 import QuickTransactionModal from '@/components/QuickTransactionModal.vue';
 import ReceiptPreviewModal from '@/components/ReceiptPreviewModal.vue';
@@ -49,6 +53,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: NavTab; label: string; icon: typeof Home }>
   { id: 'analytics', label: 'Analisi', icon: BarChart3 },
   { id: 'budgets', label: 'Budget', icon: Target },
   { id: 'accounts', label: 'Conti', icon: Landmark },
+  { id: 'settings', label: 'Personalizza', icon: SlidersHorizontal },
 ];
 
 const isOffline = computed(
@@ -118,6 +123,7 @@ onUnmounted(() => {
 function selectNavTab(tab: NavTab): void {
   uiStore.activeTab = tab;
   uiStore.isIpadSidebarOpen = false;
+  uiStore.isMobileSettingsSheetOpen = false;
 }
 </script>
 
@@ -129,7 +135,7 @@ function selectNavTab(tab: NavTab): void {
     <aside
       class="hidden xl:flex flex-col justify-between w-[240px] shrink-0 sticky top-0 h-dvh p-4 border-r border-[var(--card-border)] liquid-glass rounded-none"
     >
-      <div class="space-y-6">
+      <div class="space-y-6 overflow-y-auto no-scrollbar pr-0.5">
         <div class="flex items-center justify-between px-2 pt-1">
           <div class="flex items-center gap-2.5">
             <div class="h-9 w-9 rounded-xl bg-[#0066FF] text-white flex items-center justify-center shadow-sm">
@@ -421,7 +427,7 @@ function selectNavTab(tab: NavTab): void {
             <button
               type="button"
               aria-label="Sicurezza Zero-Knowledge E2EE"
-              class="tactile-btn h-11 w-11 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center shrink-0"
+              class="hidden md:flex tactile-btn h-11 w-11 rounded-full bg-[var(--surface-subtle)] items-center justify-center shrink-0"
               :class="authStore.isVaultUnlocked ? 'text-[#0D9488]' : 'text-[#D97706]'"
               @click="uiStore.openSecurityVaultModal()"
             >
@@ -441,11 +447,16 @@ function selectNavTab(tab: NavTab): void {
 
             <button
               type="button"
-              aria-label="Esci"
-              class="tactile-btn h-11 w-11 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-muted)] hover:text-[#E11D48] md:hidden shrink-0"
-              @click="authStore.logout()"
+              aria-label="Personalizzazione e profilo"
+              class="md:hidden tactile-btn h-11 w-11 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center shrink-0"
+              :class="
+                uiStore.activeTab === 'settings'
+                  ? 'text-[#0066FF] dark:text-[#3B82F6]'
+                  : 'text-[var(--ink-primary)]'
+              "
+              @click="uiStore.isMobileSettingsSheetOpen = true"
             >
-              <LogOut class="h-4 w-4" />
+              <SlidersHorizontal class="h-4 w-4" />
             </button>
           </div>
         </div>
@@ -486,6 +497,9 @@ function selectNavTab(tab: NavTab): void {
           <AccountsOverviewCard />
           <TransactionFeedCard />
         </div>
+
+        <!-- SETTINGS / PERSONALIZZAZIONE TAB -->
+        <CustomizationView v-else-if="uiStore.activeTab === 'settings'" class="max-w-5xl mx-auto" />
       </main>
     </div>
 
@@ -554,6 +568,107 @@ function selectNavTab(tab: NavTab): void {
         <span>Conti</span>
       </button>
     </nav>
+
+    <!-- iPhone Profile / Impostazioni & Personalizzazione Sheet -->
+    <Teleport to="body">
+      <div
+        v-if="uiStore.isMobileSettingsSheetOpen"
+        class="md:hidden fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-xs"
+        @click.self="uiStore.isMobileSettingsSheetOpen = false"
+      >
+        <div
+          class="w-full liquid-glass rounded-t-3xl px-5 pt-3 space-y-4 max-h-[85dvh] overflow-y-auto"
+          style="padding-bottom: max(1.5rem, env(safe-area-inset-bottom));"
+        >
+          <div class="mx-auto w-10 h-1 rounded-full bg-[var(--ink-muted)]/35" />
+
+          <div class="flex items-center justify-between">
+            <div class="min-w-0">
+              <div class="text-sm font-bold text-[var(--ink-primary)] truncate">
+                {{ authStore.user?.name || authStore.user?.email || 'Profilo' }}
+              </div>
+              <div class="text-xs text-[var(--ink-muted)] truncate">
+                {{ authStore.user?.email }}
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="Chiudi impostazioni"
+              class="h-9 w-9 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-muted)]"
+              @click="uiStore.isMobileSettingsSheetOpen = false"
+            >
+              <X class="h-4 w-4" />
+            </button>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="px-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              Personalizzazione
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                class="tactile-btn min-h-[48px] px-3.5 rounded-2xl bg-[var(--card-surface)] border border-[var(--card-border)] flex items-center gap-2.5 text-xs font-semibold text-[var(--ink-primary)]"
+                @click="uiStore.openCustomization('categories')"
+              >
+                <Tag class="h-4 w-4 text-[#0066FF]" />
+                <span>Categorie</span>
+              </button>
+              <button
+                type="button"
+                class="tactile-btn min-h-[48px] px-3.5 rounded-2xl bg-[var(--card-surface)] border border-[var(--card-border)] flex items-center gap-2.5 text-xs font-semibold text-[var(--ink-primary)]"
+                @click="uiStore.openCustomization('account_types')"
+              >
+                <Wallet class="h-4 w-4 text-[#0284C7]" />
+                <span>Tipi di Conto</span>
+              </button>
+              <button
+                type="button"
+                class="tactile-btn min-h-[48px] px-3.5 rounded-2xl bg-[var(--card-surface)] border border-[var(--card-border)] flex items-center gap-2.5 text-xs font-semibold text-[var(--ink-primary)]"
+                @click="uiStore.openCustomization('transaction_types')"
+              >
+                <SlidersHorizontal class="h-4 w-4 text-[#0D9488]" />
+                <span>Tipi di Spesa</span>
+              </button>
+              <button
+                type="button"
+                class="tactile-btn min-h-[48px] px-3.5 rounded-2xl bg-[var(--card-surface)] border border-[var(--card-border)] flex items-center gap-2.5 text-xs font-semibold text-[var(--ink-primary)]"
+                @click="uiStore.openCustomization('budget_types')"
+              >
+                <Target class="h-4 w-4 text-[#D97706]" />
+                <span>Tipi di Budget</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-2 pt-2 border-t border-[var(--card-border)]">
+            <button
+              type="button"
+              class="tactile-btn w-full min-h-[44px] px-4 rounded-2xl bg-[var(--surface-subtle)] flex items-center justify-between text-xs font-semibold text-[var(--ink-primary)]"
+              @click="uiStore.isMobileSettingsSheetOpen = false; uiStore.openSecurityVaultModal()"
+            >
+              <span class="inline-flex items-center gap-2.5">
+                <ShieldCheck v-if="authStore.isVaultUnlocked" class="h-4 w-4 text-[#0D9488]" />
+                <ShieldAlert v-else class="h-4 w-4 text-[#D97706]" />
+                Sicurezza Zero-Knowledge E2EE
+              </span>
+              <span class="text-[11px] font-medium text-[var(--ink-muted)]">
+                {{ authStore.isVaultUnlocked ? 'Sbloccato' : 'Bloccato' }}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="tactile-btn w-full min-h-[44px] px-4 rounded-2xl bg-[#E11D48]/10 text-[#E11D48] flex items-center justify-center gap-2 text-xs font-semibold"
+              @click="uiStore.isMobileSettingsSheetOpen = false; authStore.logout()"
+            >
+              <LogOut class="h-4 w-4" />
+              <span>Esci dall’account</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
 
     <QuickTransactionModal />
     <CommandPaletteModal />

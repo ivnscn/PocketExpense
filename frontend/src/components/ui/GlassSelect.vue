@@ -7,6 +7,8 @@ export interface GlassSelectOption<T extends string = string> {
   icon?: Component;
   colorDot?: string;
   badge?: string;
+  subtitle?: string;
+  group?: string;
   disabled?: boolean;
 }
 </script>
@@ -391,55 +393,78 @@ onUnmounted(() => {
       class="fixed z-50 liquid-glass liquid-glass-popover backdrop-blur-2xl rounded-2xl p-1.5 overflow-y-auto no-scrollbar"
       :style="{ ...popoverPosition, zIndex: 70 }"
     >
-      <button
-        v-for="(opt, idx) in options"
-        :key="opt.value"
-        :id="optionId(idx)"
-        type="button"
-        role="option"
-        :aria-selected="opt.value === modelValue"
-        :disabled="opt.disabled"
-        class="w-full min-h-[44px] md:min-h-[40px] px-3 py-2 rounded-xl text-left text-xs sm:text-sm flex items-center justify-between gap-2.5 transition-colors"
-        :class="[
-          opt.disabled
-            ? 'opacity-45 cursor-not-allowed'
-            : opt.value === modelValue
-              ? 'font-semibold text-[var(--ink-primary)] bg-[var(--card-surface)] dark:bg-white/14 shadow-xs'
-              : idx === highlightedIndex
-                ? 'bg-[var(--card-surface)]/70 dark:bg-white/8 text-[var(--ink-primary)]'
-                : 'text-[var(--ink-primary)] hover:bg-[var(--card-surface)]/70 dark:hover:bg-white/8',
-        ]"
-        @mouseenter="highlightedIndex = idx"
-        @click="selectOption(opt)"
-      >
-        <span class="flex items-center gap-2.5 min-w-0">
-          <component
-            :is="opt.icon"
-            v-if="opt.icon"
-            class="h-4 w-4 shrink-0"
-            :style="opt.colorDot ? { color: opt.colorDot } : undefined"
-          />
-          <span
-            v-else-if="opt.colorDot"
-            class="h-2.5 w-2.5 rounded-full shrink-0"
-            :style="{ backgroundColor: opt.colorDot }"
-          />
-          <span class="truncate">{{ opt.label }}</span>
-        </span>
-
-        <span class="flex items-center gap-2 shrink-0">
-          <span
-            v-if="opt.badge"
-            class="tabular-nums text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[var(--surface-subtle)] text-[var(--ink-secondary)] shrink-0"
-          >
-            {{ opt.badge }}
+      <template v-for="(opt, idx) in options" :key="opt.value">
+        <div
+          v-if="opt.group && (idx === 0 || options[idx - 1]?.group !== opt.group)"
+          class="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]"
+        >
+          {{ opt.group }}
+        </div>
+        <button
+          :id="optionId(idx)"
+          type="button"
+          role="option"
+          :aria-selected="opt.value === modelValue"
+          :disabled="opt.disabled"
+          class="w-full min-h-[44px] md:min-h-[40px] px-3 py-2 rounded-xl text-left text-xs sm:text-sm flex items-center justify-between gap-2.5 transition-colors"
+          :class="[
+            opt.disabled
+              ? 'opacity-45 cursor-not-allowed'
+              : opt.value === modelValue
+                ? 'font-semibold text-[var(--ink-primary)] bg-[var(--card-surface)] dark:bg-white/14 shadow-xs'
+                : idx === highlightedIndex
+                  ? 'bg-[var(--card-surface)]/70 dark:bg-white/8 text-[var(--ink-primary)]'
+                  : 'text-[var(--ink-primary)] hover:bg-[var(--card-surface)]/70 dark:hover:bg-white/8',
+          ]"
+          @mouseenter="highlightedIndex = idx"
+          @click="selectOption(opt)"
+        >
+          <span class="flex items-center gap-2.5 min-w-0">
+            <span
+              v-if="opt.icon && opt.colorDot"
+              class="h-6 w-6 rounded-lg flex items-center justify-center shrink-0"
+              :style="{
+                backgroundColor: `${opt.colorDot}1F`,
+                color: opt.colorDot,
+              }"
+            >
+              <component :is="opt.icon" class="h-3.5 w-3.5 shrink-0" />
+            </span>
+            <component
+              :is="opt.icon"
+              v-else-if="opt.icon"
+              class="h-4 w-4 shrink-0"
+            />
+            <span
+              v-else-if="opt.colorDot"
+              class="h-2.5 w-2.5 rounded-full shrink-0"
+              :style="{ backgroundColor: opt.colorDot }"
+            />
+            <span class="min-w-0 flex flex-col">
+              <span class="truncate">{{ opt.label }}</span>
+              <span
+                v-if="opt.subtitle"
+                class="text-[10px] font-normal text-[var(--ink-muted)] truncate"
+              >
+                {{ opt.subtitle }}
+              </span>
+            </span>
           </span>
-          <Check
-            v-if="opt.value === modelValue"
-            class="h-4 w-4 shrink-0 text-[#0066FF] dark:text-[#3B82F6]"
-          />
-        </span>
-      </button>
+
+          <span class="flex items-center gap-2 shrink-0">
+            <span
+              v-if="opt.badge"
+              class="tabular-nums text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[var(--surface-subtle)] text-[var(--ink-secondary)] shrink-0"
+            >
+              {{ opt.badge }}
+            </span>
+            <Check
+              v-if="opt.value === modelValue"
+              class="h-4 w-4 shrink-0 text-[#0066FF] dark:text-[#3B82F6]"
+            />
+          </span>
+        </button>
+      </template>
     </div>
   </Teleport>
 </template>

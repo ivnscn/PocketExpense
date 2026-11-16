@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { ArrowLeftRight, Paperclip, Repeat, Trash2 } from 'lucide-vue-next';
+import GlassSelect, { type GlassSelectOption } from '@/components/ui/GlassSelect.vue';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
 import type { Transaction } from '@/types/models';
@@ -8,6 +10,16 @@ import { resolveCategoryIcon } from '@/utils/icons';
 
 const financeStore = useFinanceStore();
 const uiStore = useUiStore();
+
+const expenseTypeFilterOptions = computed<GlassSelectOption[]>(() => [
+  { value: 'all', label: 'Tutti i tipi' },
+  ...financeStore.activeTransactionTypes.map((t) => ({
+    value: t.id,
+    label: t.name,
+    icon: resolveCategoryIcon(t.icon),
+    colorDot: t.color || '#0066FF',
+  })),
+]);
 
 function rowTitle(tx: Transaction): string {
   if (tx.note.trim()) return tx.note.trim();
@@ -23,6 +35,11 @@ function rowSubtitle(tx: Transaction): string {
   }
   const catName = financeStore.categoryById.get(tx.category)?.name;
   return catName ? `${catName} · ${accName}` : accName;
+}
+
+function resolveExpenseType(tx: Transaction) {
+  if (!tx.expense_type) return undefined;
+  return financeStore.transactionTypeById.get(tx.expense_type);
 }
 
 function formattedAmount(tx: Transaction): string {
@@ -54,13 +71,24 @@ function isPositiveAmount(tx: Transaction): boolean {
 
 <template>
   <section class="fintech-card rounded-3xl p-5 sm:p-6">
-    <div class="flex items-center justify-between gap-3 mb-4">
-      <h2 class="text-base font-semibold tracking-tight text-[var(--ink-primary)]">
-        Transazioni
-      </h2>
-      <span class="tabular-nums text-xs font-medium text-[var(--ink-muted)]">
-        {{ financeStore.filteredTransactions.length }} movimenti
-      </span>
+    <div class="flex flex-wrap items-center justify-between gap-2.5 mb-4">
+      <div class="flex items-center gap-2.5">
+        <h2 class="text-base font-semibold tracking-tight text-[var(--ink-primary)]">
+          Transazioni
+        </h2>
+        <span class="tabular-nums text-xs font-medium text-[var(--ink-muted)]">
+          {{ financeStore.filteredTransactions.length }}
+        </span>
+      </div>
+
+      <GlassSelect
+        v-if="financeStore.activeTransactionTypes.length > 0"
+        v-model="financeStore.selectedExpenseTypeId"
+        :options="expenseTypeFilterOptions"
+        variant="pill"
+        aria-label="Filtra per tipo di spesa"
+        :min-popover-width="200"
+      />
     </div>
 
     <div
@@ -68,9 +96,22 @@ function isPositiveAmount(tx: Transaction): boolean {
       class="rounded-2xl p-6 text-center bg-[var(--surface-subtle)]"
     >
       <p class="text-sm font-medium text-[var(--ink-secondary)]">
-        Nessuna transazione registrata
+        {{
+          financeStore.selectedExpenseTypeId !== 'all'
+            ? 'Nessun movimento per questo tipo di spesa'
+            : 'Nessuna transazione registrata'
+        }}
       </p>
       <button
+        v-if="financeStore.selectedExpenseTypeId !== 'all'"
+        type="button"
+        class="tactile-btn mt-3 h-10 px-4 rounded-full bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-semibold text-[var(--ink-primary)]"
+        @click="financeStore.selectedExpenseTypeId = 'all'"
+      >
+        Mostra tutti i movimenti
+      </button>
+      <button
+        v-else
         type="button"
         class="tactile-btn mt-3 h-10 px-4 rounded-full bg-[#0066FF] text-white text-xs font-semibold"
         @click="uiStore.openQuickTransaction('expense')"
@@ -128,9 +169,23 @@ function isPositiveAmount(tx: Transaction): boolean {
               </div>
 
               <div class="min-w-0">
-                <div class="flex items-center gap-1.5">
+                <div class="flex items-center flex-wrap gap-1.5">
                   <span class="text-sm font-medium text-[var(--ink-primary)] truncate">
                     {{ rowTitle(tx) }}
+                  </span>
+                  <span
+                    v-if="resolveExpenseType(tx)"
+                    class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold shrink-0"
+                    :style="{
+                      backgroundColor: `${resolveExpenseType(tx)?.color || '#0066FF'}1A`,
+                      color: resolveExpenseType(tx)?.color || '#0066FF',
+                    }"
+                  >
+                    <component
+                      :is="resolveCategoryIcon(resolveExpenseType(tx)?.icon)"
+                      class="h-2.5 w-2.5"
+                    />
+                    {{ resolveExpenseType(tx)?.name }}
                   </span>
                   <span
                     v-if="tx.recurring_rule"

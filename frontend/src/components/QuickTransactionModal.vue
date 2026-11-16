@@ -15,6 +15,7 @@ const txType = ref<TransactionType>('expense');
 const accountId = ref<string>('');
 const toAccountId = ref<string>('');
 const categoryId = ref<string>('');
+const expenseTypeId = ref<string>('');
 const note = ref<string>('');
 const dateStr = ref<string>('');
 const receiptBlob = ref<Blob | undefined>(undefined);
@@ -31,37 +32,93 @@ const isSaving = ref<boolean>(false);
 
 const availableCategories = computed(() => {
   const targetType = txType.value === 'income' ? 'income' : 'expense';
-  return financeStore.categories.filter((c) => c.type === targetType);
+  return financeStore.activeCategories
+    .filter((c) => c.type === targetType || c.type === 'both')
+    .sort((a, b) => {
+      const aExact = a.type === targetType ? 0 : 1;
+      const bExact = b.type === targetType ? 0 : 1;
+      if (aExact !== bExact) return aExact - bExact;
+      return (a.sort_order ?? 9999) - (b.sort_order ?? 9999);
+    });
+});
+
+const availableExpenseTypes = computed(() => {
+  const targetType = txType.value === 'income' ? 'income' : 'expense';
+  return financeStore.activeTransactionTypes.filter(
+    (t) => t.applies_to === targetType || t.applies_to === 'both',
+  );
 });
 
 const accountOptions = computed<GlassSelectOption[]>(() =>
-  financeStore.activeAccounts.map((acc) => ({
-    value: acc.id,
-    label: acc.name,
-    colorDot: acc.color || '#0066FF',
-    badge: formatCentsToEUR(financeStore.accountBalancesCents.get(acc.id) ?? 0),
-  })),
+  [...financeStore.activeAccounts]
+    .sort((a, b) => {
+      const aInc = financeStore.isAccountIncludedInNetWorth(a) ? 0 : 1;
+      const bInc = financeStore.isAccountIncludedInNetWorth(b) ? 0 : 1;
+      return aInc - bInc;
+    })
+    .map((acc) => {
+      const accType = financeStore.resolveAccountType(acc);
+      return {
+        value: acc.id,
+        label: acc.name,
+        icon: resolveCategoryIcon(acc.icon || accType?.icon || 'landmark'),
+        colorDot: acc.color || accType?.color || '#0066FF',
+        badge: formatCentsToEUR(financeStore.accountBalancesCents.get(acc.id) ?? 0),
+        group: financeStore.isAccountIncludedInNetWorth(acc)
+          ? 'Nel patrimonio'
+          : 'Esclusi dal patrimonio',
+      };
+    }),
 );
 
 const toAccountOptions = computed<GlassSelectOption[]>(() =>
   financeStore.activeAccounts
     .filter((a) => a.id !== accountId.value)
-    .map((acc) => ({
-      value: acc.id,
-      label: acc.name,
-      colorDot: acc.color || '#0066FF',
-      badge: formatCentsToEUR(financeStore.accountBalancesCents.get(acc.id) ?? 0),
-    })),
+    .map((acc) => {
+      const accType = financeStore.resolveAccountType(acc);
+      return {
+        value: acc.id,
+        label: acc.name,
+        icon: resolveCategoryIcon(acc.icon || accType?.icon || 'landmark'),
+        colorDot: acc.color || accType?.color || '#0066FF',
+        badge: formatCentsToEUR(financeStore.accountBalancesCents.get(acc.id) ?? 0),
+      };
+    }),
 );
 
 const categoryOptions = computed<GlassSelectOption[]>(() =>
-  availableCategories.value.map((cat) => ({
-    value: cat.id,
-    label: cat.name,
-    icon: resolveCategoryIcon(cat.icon),
-    colorDot: cat.color || '#0066FF',
-  })),
+  availableCategories.value.map((cat) => {
+    const parentCat = cat.parent ? financeStore.categoryById.get(cat.parent) : undefined;
+    return {
+      value: cat.id,
+      label: cat.name,
+      subtitle: parentCat ? `Sottocategoria di ${parentCat.name}` : undefined,
+      icon: resolveCategoryIcon(cat.icon),
+      colorDot: cat.color || '#0066FF',
+      group:
+        cat.type === 'both'
+          ? 'Entrate & Uscite'
+          : cat.type === 'income'
+            ? 'Entrate'
+            : 'Uscite',
+    };
+  }),
 );
+
+const expenseTypeOptions = computed<GlassSelectOption[]>(() => [
+  {
+    value: '',
+    label: 'Nessun tipo',
+    group: 'Classificazione spesa',
+  },
+  ...availableExpenseTypes.value.map((t) => ({
+    value: t.id,
+    label: t.name,
+    icon: resolveCategoryIcon(t.icon),
+    colorDot: t.color || '#0066FF',
+    group: t.applies_to === 'both' ? 'Generali' : 'Specifiche',
+  })),
+]);
 
 const mobileCents = computed<number | null>(() => {
   if (!keypadRaw.value) return null;
@@ -98,6 +155,7 @@ function resetForm(): void {
   toAccountId.value =
     financeStore.activeAccounts.find((a) => a.id !== preferredAccount)?.id ?? preferredAccount;
   categoryId.value = availableCategories.value[0]?.id ?? '';
+  expenseTypeId.value = '';
   note.value = '';
   dateStr.value = todayLocalInputDate();
   keypadRaw.value = '';
@@ -124,6 +182,10 @@ watch(txType, () => {
   const match = availableCategories.value.find((c) => c.id === categoryId.value);
   if (!match) {
     categoryId.value = availableCategories.value[0]?.id ?? '';
+  }
+  const typeMatch = availableExpenseTypes.value.find((t) => t.id === expenseTypeId.value);
+  if (!typeMatch) {
+    expenseTypeId.value = '';
   }
 });
 
@@ -211,6 +273,8 @@ async function handleSubmit(): Promise<void> {
       to_account: txType.value === 'transfer' ? toAccountId.value : '',
       category: txType.value === 'transfer' ? '' : categoryId.value,
       type: txType.value,
+      expenseType: txType.value === 'transfer' ? '' : expenseTypeId.value,
+      tags: txType.value === 'transfer' || !expenseTypeId.value ? [] : [expenseTypeId.value],
       amountCents: cents,
       dateIso,
       note: note.value,
@@ -279,7 +343,7 @@ const keypadDisplay = computed(() => {
         </div>
 
         <!-- Hero Amount Display -->
-        <div class="py-3 text-center">
+        <div class="py-2 text-center">
           <div
             class="tabular-nums text-4xl font-bold tracking-tight"
             :class="txType === 'income' ? 'text-[#0D9488]' : 'text-[var(--ink-primary)]'"
@@ -291,7 +355,7 @@ const keypadDisplay = computed(() => {
         <!-- Horizontal Category Pill Scroller -->
         <div
           v-if="txType !== 'transfer'"
-          class="flex items-center gap-2 overflow-x-auto no-scrollbar py-2"
+          class="flex items-center gap-2 overflow-x-auto no-scrollbar py-1.5"
         >
           <button
             v-for="cat in availableCategories"
@@ -305,8 +369,58 @@ const keypadDisplay = computed(() => {
             "
             @click="categoryId = cat.id"
           >
-            <component :is="resolveCategoryIcon(cat.icon)" class="h-3.5 w-3.5" />
+            <component
+              :is="resolveCategoryIcon(cat.icon)"
+              class="h-3.5 w-3.5"
+              :style="categoryId !== cat.id ? { color: cat.color || '#0066FF' } : undefined"
+            />
             <span>{{ cat.name }}</span>
+          </button>
+        </div>
+
+        <!-- Horizontal Expense Type / Tag Scroller -->
+        <div
+          v-if="txType !== 'transfer' && availableExpenseTypes.length > 0"
+          class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1"
+        >
+          <button
+            type="button"
+            class="tactile-btn shrink-0 h-8 px-3 rounded-full text-[11px] font-semibold border transition-colors"
+            :class="
+              expenseTypeId === ''
+                ? 'bg-[var(--ink-primary)] text-[var(--card-surface)] border-transparent'
+                : 'bg-[var(--surface-subtle)] text-[var(--ink-muted)] border-transparent'
+            "
+            @click="expenseTypeId = ''"
+          >
+            Standard
+          </button>
+          <button
+            v-for="t in availableExpenseTypes"
+            :key="t.id"
+            type="button"
+            class="tactile-btn shrink-0 h-8 px-3 rounded-full text-[11px] font-semibold border flex items-center gap-1 transition-colors"
+            :style="
+              expenseTypeId === t.id
+                ? {
+                    backgroundColor: t.color || '#0066FF',
+                    color: '#FFFFFF',
+                    borderColor: t.color || '#0066FF',
+                  }
+                : {
+                    backgroundColor: 'var(--card-surface)',
+                    color: 'var(--ink-secondary)',
+                    borderColor: 'var(--card-border)',
+                  }
+            "
+            @click="expenseTypeId = expenseTypeId === t.id ? '' : t.id"
+          >
+            <component
+              :is="resolveCategoryIcon(t.icon)"
+              class="h-3 w-3"
+              :style="expenseTypeId !== t.id ? { color: t.color || '#0066FF' } : undefined"
+            />
+            <span>{{ t.name }}</span>
           </button>
         </div>
 
@@ -317,7 +431,7 @@ const keypadDisplay = computed(() => {
             :options="accountOptions"
             size="sm"
             aria-label="Conto"
-            :min-popover-width="220"
+            :min-popover-width="230"
           />
 
           <GlassSelect
@@ -326,7 +440,7 @@ const keypadDisplay = computed(() => {
             :options="toAccountOptions"
             size="sm"
             aria-label="Conto di destinazione"
-            :min-popover-width="220"
+            :min-popover-width="230"
           />
 
           <input
@@ -412,7 +526,7 @@ const keypadDisplay = computed(() => {
 
       <!-- Mac / iPad Centered Liquid Glass Modal (>= 768px) -->
       <form
-        class="hidden md:flex flex-col w-full max-w-[440px] liquid-glass rounded-2xl p-6 space-y-4"
+        class="hidden md:flex flex-col w-full max-w-[460px] liquid-glass rounded-2xl p-6 space-y-4"
         @submit.prevent="handleSubmit"
       >
         <div class="flex items-center justify-between">
@@ -473,17 +587,33 @@ const keypadDisplay = computed(() => {
           </div>
         </div>
 
-        <!-- Categories -->
-        <div v-if="txType !== 'transfer'">
-          <label class="block text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] mb-1.5">
-            Categoria
-          </label>
-          <GlassSelect
-            v-model="categoryId"
-            :options="categoryOptions"
-            size="sm"
-            aria-label="Categoria"
-          />
+        <!-- Categories & Custom Expense Type -->
+        <div v-if="txType !== 'transfer'" class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] mb-1.5">
+              Categoria
+            </label>
+            <GlassSelect
+              v-model="categoryId"
+              :options="categoryOptions"
+              size="sm"
+              aria-label="Categoria"
+              :min-popover-width="230"
+            />
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] mb-1.5">
+              Tipo / Natura
+            </label>
+            <GlassSelect
+              v-model="expenseTypeId"
+              :options="expenseTypeOptions"
+              size="sm"
+              aria-label="Tipo di spesa"
+              :min-popover-width="210"
+            />
+          </div>
         </div>
 
         <!-- Accounts & Date -->
@@ -497,7 +627,7 @@ const keypadDisplay = computed(() => {
               :options="accountOptions"
               size="sm"
               :aria-label="txType === 'transfer' ? 'Da conto' : 'Conto'"
-              :min-popover-width="220"
+              :min-popover-width="240"
             />
           </div>
 
@@ -510,7 +640,7 @@ const keypadDisplay = computed(() => {
               :options="toAccountOptions"
               size="sm"
               aria-label="A conto"
-              :min-popover-width="220"
+              :min-popover-width="240"
             />
           </div>
 

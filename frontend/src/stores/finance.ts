@@ -9,7 +9,11 @@ import type {
   AccountType,
   Budget,
   BudgetPeriod,
+  BudgetScopeType,
   Category,
+  CategoryType,
+  CustomAccountType,
+  CustomTransactionType,
   RecurringFrequency,
   RecurringKind,
   RecurringRule,
@@ -32,6 +36,16 @@ export interface TransactionDayGroup {
 export interface BudgetProgressItem {
   budget: Budget;
   category: Category | undefined;
+  categories: Category[];
+  expenseType: CustomTransactionType | undefined;
+  displayName: string;
+  displayIcon: string;
+  displayColor: string;
+  scopeBadgeLabel: string;
+  periodLabel: string;
+  baseLimitCents: number;
+  rolloverCents: number;
+  effectiveLimitCents: number;
   spentCents: number;
   remainingCents: number;
   dailyAllowanceCents: number;
@@ -57,6 +71,16 @@ export interface CategoryBreakdownItem {
   percent: number;
 }
 
+export interface ExpenseTypeBreakdownItem {
+  typeId: string;
+  name: string;
+  icon: string;
+  color: string;
+  totalCents: number;
+  txCount: number;
+  percent: number;
+}
+
 export interface MonthlyComparisonPoint {
   monthKey: string;
   shortLabel: string;
@@ -67,6 +91,24 @@ export interface MonthlyComparisonPoint {
   savingsRatePct: number;
 }
 
+export interface UsageStats {
+  transactionsCount: number;
+  recurringRulesCount: number;
+  budgetsCount: number;
+  accountsCount: number;
+  totalCount: number;
+}
+
+const KNOWN_PB_ACCOUNT_TYPES = new Set([
+  'checking',
+  'cash',
+  'card',
+  'savings',
+  'investments',
+  'meal_vouchers',
+  'custom',
+]);
+
 function toLocalDateKey(isoOrDate: string): string {
   const d = new Date(isoOrDate);
   if (Number.isNaN(d.getTime())) {
@@ -76,6 +118,23 @@ function toLocalDateKey(isoOrDate: string): string {
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+function dateToLocalYmd(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function parseYmdToUtcMs(ymd: string): number {
+  const [y, m, d] = ymd.split('-').map((n) => Number.parseInt(n, 10));
+  return Date.UTC(y || 2026, (m || 1) - 1, d || 1);
+}
+
+function inclusiveDaysBetween(startYmd: string, endYmd: string): number {
+  const diff = Math.round((parseYmdToUtcMs(endYmd) - parseYmdToUtcMs(startYmd)) / 86_400_000) + 1;
+  return Math.max(1, diff);
 }
 
 function formatDayGroupLabel(dateKey: string): string {
@@ -102,13 +161,135 @@ function formatDayGroupLabel(dateKey: string): string {
   return new Intl.DateTimeFormat('it-IT', opts).format(d);
 }
 
+function formatShortDateLabel(ymd: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd;
+  const [y, m, d] = ymd.split('-').map((n) => Number.parseInt(n, 10));
+  const dt = new Date(y || 2026, (m || 1) - 1, d || 1);
+  return new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' }).format(dt);
+}
+
+function sortOrderCompare<T extends { sort_order?: number; name: string }>(a: T, b: T): number {
+  const orderA = Number.isFinite(a.sort_order) && (a.sort_order ?? 0) > 0 ? (a.sort_order ?? 9999) : 9999;
+  const orderB = Number.isFinite(b.sort_order) && (b.sort_order ?? 0) > 0 ? (b.sort_order ?? 9999) : 9999;
+  if (orderA !== orderB) return orderA - orderB;
+  return a.name.localeCompare(b.name, 'it');
+}
+
+function getBudgetPeriodWindow(
+  budget: Budget,
+  now: Date,
+): {
+  startYmd: string;
+  endYmd: string;
+  prevStartYmd: string;
+  prevEndYmd: string;
+  remainingDays: number;
+  periodLabel: string;
+} {
+  const todayYmd = dateToLocalYmd(now);
+  const year = now.getFullYear();
+  const month0 = now.getMonth();
+
+  switch (budget.period) {
+    case 'weekly': {
+      const dayOfWeek = (now.getDay() + 6) % 7; // 0 = Monday .. 6 = Sunday
+      const start = new Date(year, month0, now.getDate() - dayOfWeek);
+      const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+      const prevStart = new Date(start.getFullYear(), start.getMonth(), start.getDate() - 7);
+      const prevEnd = new Date(start.getFullYear(), start.getMonth(), start.getDate() - 1);
+      return {
+        startYmd: dateToLocalYmd(start),
+        endYmd: dateToLocalYmd(end),
+        prevStartYmd: dateToLocalYmd(prevStart),
+        prevEndYmd: dateToLocalYmd(prevEnd),
+        remainingDays: Math.max(1, 7 - dayOfWeek),
+        periodLabel: 'Settimanale',
+      };
+    }
+
+    case 'quarterly': {
+      const qStartMonth = Math.floor(month0 / 3) * 3;
+      const start = new Date(year, qStartMonth, 1);
+      const end = new Date(year, qStartMonth + 3, 0);
+      const prevStart = new Date(year, qStartMonth - 3, 1);
+      const prevEnd = new Date(year, qStartMonth, 0);
+      const endYmd = dateToLocalYmd(end);
+      return {
+        startYmd: dateToLocalYmd(start),
+        endYmd,
+        prevStartYmd: dateToLocalYmd(prevStart),
+        prevEndYmd: dateToLocalYmd(prevEnd),
+        remainingDays: inclusiveDaysBetween(todayYmd, endYmd),
+        periodLabel: 'Trimestrale',
+      };
+    }
+
+    case 'yearly': {
+      const startYmd = `${year}-01-01`;
+      const endYmd = `${year}-12-31`;
+      return {
+        startYmd,
+        endYmd,
+        prevStartYmd: `${year - 1}-01-01`,
+        prevEndYmd: `${year - 1}-12-31`,
+        remainingDays: inclusiveDaysBetween(todayYmd, endYmd),
+        periodLabel: 'Annuale',
+      };
+    }
+
+    case 'custom_range': {
+      const defaultStart = dateToLocalYmd(new Date(year, month0, 1));
+      const defaultEnd = dateToLocalYmd(new Date(year, month0 + 1, 0));
+      const startYmd =
+        budget.start_date && /^\d{4}-\d{2}-\d{2}$/.test(budget.start_date)
+          ? budget.start_date
+          : defaultStart;
+      const rawEnd =
+        budget.end_date && /^\d{4}-\d{2}-\d{2}$/.test(budget.end_date)
+          ? budget.end_date
+          : defaultEnd;
+      const endYmd = rawEnd >= startYmd ? rawEnd : startYmd;
+      const anchor = todayYmd > startYmd ? todayYmd : startYmd;
+      const remainingDays = anchor <= endYmd ? inclusiveDaysBetween(anchor, endYmd) : 1;
+      return {
+        startYmd,
+        endYmd,
+        prevStartYmd: '',
+        prevEndYmd: '',
+        remainingDays,
+        periodLabel: `${formatShortDateLabel(startYmd)} – ${formatShortDateLabel(endYmd)}`,
+      };
+    }
+
+    case 'monthly':
+    default: {
+      const start = new Date(year, month0, 1);
+      const end = new Date(year, month0 + 1, 0);
+      const prevStart = new Date(year, month0 - 1, 1);
+      const prevEnd = new Date(year, month0, 0);
+      const endYmd = dateToLocalYmd(end);
+      return {
+        startYmd: dateToLocalYmd(start),
+        endYmd,
+        prevStartYmd: dateToLocalYmd(prevStart),
+        prevEndYmd: dateToLocalYmd(prevEnd),
+        remainingDays: Math.max(1, end.getDate() - now.getDate() + 1),
+        periodLabel: 'Mensile',
+      };
+    }
+  }
+}
+
 export const useFinanceStore = defineStore('finance', () => {
+  const accountTypes = ref<CustomAccountType[]>([]);
+  const transactionTypes = ref<CustomTransactionType[]>([]);
   const accounts = ref<Account[]>([]);
   const categories = ref<Category[]>([]);
   const transactions = ref<Transaction[]>([]);
   const budgets = ref<Budget[]>([]);
   const recurringRules = ref<RecurringRule[]>([]);
   const pendingOutboxIds = ref<Set<string>>(new Set());
+  const selectedExpenseTypeId = ref<string>('all');
 
   const syncStatus = ref<SyncStatusSnapshot>({
     state: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'idle',
@@ -140,25 +321,39 @@ export const useFinanceStore = defineStore('finance', () => {
 
   async function loadFromDexie(): Promise<void> {
     const uid = pb.authStore.record?.id;
-    const [accList, catList, txList, budgetList, recurringList, outboxList] = await Promise.all([
-      db.accounts.toArray(),
-      db.categories.toArray(),
-      db.transactions.toArray(),
-      db.budgets.toArray(),
-      db.recurring_rules.toArray(),
-      db.outbox.toArray(),
-    ]);
+    const [accTypeList, txTypeList, accList, catList, txList, budgetList, recurringList, outboxList] =
+      await Promise.all([
+        db.account_types.toArray(),
+        db.transaction_types.toArray(),
+        db.accounts.toArray(),
+        db.categories.toArray(),
+        db.transactions.toArray(),
+        db.budgets.toArray(),
+        db.recurring_rules.toArray(),
+        db.outbox.toArray(),
+      ]);
 
-    accounts.value = (uid ? accList.filter((a) => a.user === uid) : accList).sort((a, b) =>
-      a.name.localeCompare(b.name, 'it'),
+    accountTypes.value = (uid ? accTypeList.filter((t) => t.user === uid) : accTypeList).sort(
+      sortOrderCompare,
     );
-    categories.value = (uid ? catList.filter((c) => c.user === uid) : catList).sort((a, b) =>
-      a.name.localeCompare(b.name, 'it'),
+    transactionTypes.value = (uid ? txTypeList.filter((t) => t.user === uid) : txTypeList).sort(
+      sortOrderCompare,
+    );
+    accounts.value = (uid ? accList.filter((a) => a.user === uid) : accList).sort(
+      sortOrderCompare,
+    );
+    categories.value = (uid ? catList.filter((c) => c.user === uid) : catList).sort(
+      sortOrderCompare,
     );
     transactions.value = (uid ? txList.filter((t) => t.user === uid) : txList)
       .filter((t) => !t.deleted_at)
       .sort((a, b) => b.date.localeCompare(a.date) || b.created.localeCompare(a.created));
-    budgets.value = uid ? budgetList.filter((b) => b.user === uid) : budgetList;
+    budgets.value = (uid ? budgetList.filter((b) => b.user === uid) : budgetList).sort((a, b) => {
+      const orderA = a.sort_order && a.sort_order > 0 ? a.sort_order : 9999;
+      const orderB = b.sort_order && b.sort_order > 0 ? b.sort_order : 9999;
+      if (orderA !== orderB) return orderA - orderB;
+      return (a.name || '').localeCompare(b.name || '', 'it');
+    });
     recurringRules.value = (uid ? recurringList.filter((r) => r.user === uid) : recurringList).sort(
       (a, b) => {
         if (a.active !== b.active) return a.active ? -1 : 1;
@@ -171,21 +366,72 @@ export const useFinanceStore = defineStore('finance', () => {
   }
 
   function resetState(): void {
+    accountTypes.value = [];
+    transactionTypes.value = [];
     accounts.value = [];
     categories.value = [];
     transactions.value = [];
     budgets.value = [];
     recurringRules.value = [];
     pendingOutboxIds.value = new Set();
+    selectedExpenseTypeId.value = 'all';
   }
+
+  const activeAccountTypes = computed<CustomAccountType[]>(() =>
+    accountTypes.value.filter((t) => !t.archived),
+  );
+  const archivedAccountTypes = computed<CustomAccountType[]>(() =>
+    accountTypes.value.filter((t) => t.archived),
+  );
+
+  const activeTransactionTypes = computed<CustomTransactionType[]>(() =>
+    transactionTypes.value.filter((t) => !t.archived),
+  );
+  const archivedTransactionTypes = computed<CustomTransactionType[]>(() =>
+    transactionTypes.value.filter((t) => t.archived),
+  );
+
+  const activeCategories = computed<Category[]>(() =>
+    categories.value.filter((c) => !c.archived),
+  );
+  const archivedCategories = computed<Category[]>(() =>
+    categories.value.filter((c) => c.archived),
+  );
 
   const activeAccounts = computed<Account[]>(() =>
     accounts.value.filter((a) => !a.archived),
   );
-
   const archivedAccounts = computed<Account[]>(() =>
     accounts.value.filter((a) => a.archived),
   );
+
+  const activeBudgets = computed<Budget[]>(() =>
+    budgets.value.filter((b) => !b.archived),
+  );
+
+  const accountTypeById = computed<Map<string, CustomAccountType>>(() => {
+    const map = new Map<string, CustomAccountType>();
+    for (const t of accountTypes.value) {
+      map.set(t.id, t);
+    }
+    return map;
+  });
+
+  const accountTypeByCode = computed<Map<string, CustomAccountType>>(() => {
+    const map = new Map<string, CustomAccountType>();
+    for (const t of accountTypes.value) {
+      if (t.code) map.set(t.code, t);
+    }
+    return map;
+  });
+
+  const transactionTypeById = computed<Map<string, CustomTransactionType>>(() => {
+    const map = new Map<string, CustomTransactionType>();
+    for (const t of transactionTypes.value) {
+      map.set(t.id, t);
+    }
+    return map;
+  });
 
   const categoryById = computed<Map<string, Category>>(() => {
     const map = new Map<string, Category>();
@@ -210,6 +456,31 @@ export const useFinanceStore = defineStore('finance', () => {
     }
     return map;
   });
+
+  function resolveAccountType(account: Account): CustomAccountType | undefined {
+    if (account.account_type) {
+      const byId = accountTypeById.value.get(account.account_type);
+      if (byId) return byId;
+    }
+    if (account.type) {
+      const byId = accountTypeById.value.get(account.type);
+      if (byId) return byId;
+      const byCode = accountTypeByCode.value.get(account.type);
+      if (byCode) return byCode;
+    }
+    return undefined;
+  }
+
+  function isAccountIncludedInNetWorth(account: Account): boolean {
+    if (typeof account.include_in_net_worth === 'boolean') {
+      return account.include_in_net_worth;
+    }
+    const resolvedType = resolveAccountType(account);
+    if (resolvedType) {
+      return resolvedType.include_in_net_worth;
+    }
+    return account.type !== 'meal_vouchers';
+  }
 
   function getRuleAccountCents(rule: RecurringRule): number {
     const targetCurrency = accountById.value.get(rule.account)?.currency || 'EUR';
@@ -308,25 +579,51 @@ export const useFinanceStore = defineStore('finance', () => {
     return map;
   });
 
+  const totalNetWorthCents = computed<number>(() => {
+    let total = 0;
+    for (const acc of activeAccounts.value) {
+      if (!isAccountIncludedInNetWorth(acc)) continue;
+      total += accountBalancesCents.value.get(acc.id) ?? 0;
+    }
+    return total;
+  });
+
+  const excludedNetWorthCents = computed<number>(() => {
+    let total = 0;
+    for (const acc of activeAccounts.value) {
+      if (isAccountIncludedInNetWorth(acc)) continue;
+      total += accountBalancesCents.value.get(acc.id) ?? 0;
+    }
+    return total;
+  });
+
+  const totalAllActiveBalanceCents = computed<number>(
+    () => totalNetWorthCents.value + excludedNetWorthCents.value,
+  );
+
   const uiStore = useUiStore();
 
   const displayedBalanceCents = computed<number>(() => {
     const selected = uiStore.selectedAccountId;
     if (selected === 'all') {
-      let total = 0;
-      for (const acc of activeAccounts.value) {
-        total += accountBalancesCents.value.get(acc.id) ?? 0;
-      }
-      return total;
+      return totalNetWorthCents.value;
     }
     return accountBalancesCents.value.get(selected) ?? 0;
   });
 
-  const filteredTransactions = computed<Transaction[]>(() => {
+  const accountFilteredTransactions = computed<Transaction[]>(() => {
     const selected = uiStore.selectedAccountId;
     if (selected === 'all') return transactions.value;
     return transactions.value.filter(
       (tx) => tx.account === selected || tx.to_account === selected,
+    );
+  });
+
+  const filteredTransactions = computed<Transaction[]>(() => {
+    const expType = selectedExpenseTypeId.value;
+    if (expType === 'all') return accountFilteredTransactions.value;
+    return accountFilteredTransactions.value.filter(
+      (tx) => tx.expense_type === expType || (tx.tags?.includes(expType) ?? false),
     );
   });
 
@@ -365,12 +662,12 @@ export const useFinanceStore = defineStore('finance', () => {
     formatMonthLabel(analyticsMonthKey.value, false),
   );
 
-  function computeMonthStats(monthPrefix: string) {
+  function computeMonthStats(monthPrefix: string, txs = accountFilteredTransactions.value) {
     const selected = uiStore.selectedAccountId;
     let incomeCents = 0;
     let expenseCents = 0;
 
-    for (const tx of filteredTransactions.value) {
+    for (const tx of txs) {
       if (toLocalDateKey(tx.date).slice(0, 7) !== monthPrefix) continue;
       const amt = Math.trunc(tx.amount);
 
@@ -400,9 +697,13 @@ export const useFinanceStore = defineStore('finance', () => {
     };
   }
 
-  const currentMonthStats = computed(() => computeMonthStats(currentMonthKey.value));
+  const currentMonthStats = computed(() =>
+    computeMonthStats(currentMonthKey.value, accountFilteredTransactions.value),
+  );
 
-  const analyticsMonthStats = computed(() => computeMonthStats(analyticsMonthKey.value));
+  const analyticsMonthStats = computed(() =>
+    computeMonthStats(analyticsMonthKey.value, filteredTransactions.value),
+  );
 
   const analyticsCategoryBreakdown = computed<CategoryBreakdownItem[]>(() => {
     const monthPrefix = analyticsMonthKey.value;
@@ -442,6 +743,44 @@ export const useFinanceStore = defineStore('finance', () => {
     return items.sort((a, b) => b.totalCents - a.totalCents);
   });
 
+  const analyticsExpenseTypeBreakdown = computed<ExpenseTypeBreakdownItem[]>(() => {
+    const monthPrefix = analyticsMonthKey.value;
+    const grouped = new Map<string, { totalCents: number; txCount: number }>();
+    let totalExpenseCents = 0;
+
+    for (const tx of accountFilteredTransactions.value) {
+      if (tx.type !== 'expense') continue;
+      if (toLocalDateKey(tx.date).slice(0, 7) !== monthPrefix) continue;
+      const amt = Math.trunc(tx.amount);
+      totalExpenseCents += amt;
+      const typeId = tx.expense_type || 'unclassified';
+      const entry = grouped.get(typeId) ?? { totalCents: 0, txCount: 0 };
+      entry.totalCents += amt;
+      entry.txCount += 1;
+      grouped.set(typeId, entry);
+    }
+
+    const items: ExpenseTypeBreakdownItem[] = [];
+    for (const [typeId, data] of grouped.entries()) {
+      const txType = transactionTypeById.value.get(typeId);
+      const percent =
+        totalExpenseCents > 0
+          ? Math.round((data.totalCents * 1000) / totalExpenseCents) / 10
+          : 0;
+      items.push({
+        typeId,
+        name: txType?.name ?? 'Non classificata',
+        icon: txType?.icon ?? 'tag',
+        color: txType?.color ?? '#475569',
+        totalCents: data.totalCents,
+        txCount: data.txCount,
+        percent,
+      });
+    }
+
+    return items.sort((a, b) => b.totalCents - a.totalCents);
+  });
+
   const multiMonthComparisonSeries = computed<MonthlyComparisonPoint[]>(() => {
     const parts = analyticsMonthKey.value.split('-');
     const baseYear = Number.parseInt(parts[0] ?? '2026', 10);
@@ -451,7 +790,7 @@ export const useFinanceStore = defineStore('finance', () => {
     for (let offset = -5; offset <= 0; offset += 1) {
       const d = new Date(baseYear, baseMonth - 1 + offset, 1);
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      const stats = computeMonthStats(key);
+      const stats = computeMonthStats(key, filteredTransactions.value);
       points.push({
         monthKey: key,
         shortLabel: formatMonthLabel(key, true),
@@ -485,7 +824,7 @@ export const useFinanceStore = defineStore('finance', () => {
     }
 
     const selected = uiStore.selectedAccountId;
-    for (const tx of filteredTransactions.value) {
+    for (const tx of accountFilteredTransactions.value) {
       const key = toLocalDateKey(tx.date);
       const bucket = byDay.get(key);
       if (!bucket) continue;
@@ -543,59 +882,147 @@ export const useFinanceStore = defineStore('finance', () => {
     return Array.from(groups.values()).sort((a, b) => b.dateKey.localeCompare(a.dateKey));
   });
 
+  function doesTxMatchBudgetScope(tx: Transaction, budget: Budget): boolean {
+    if (tx.deleted_at || tx.type !== 'expense') return false;
+    const scope: BudgetScopeType = budget.scope_type || 'single_category';
+
+    if (scope === 'expense_type') {
+      if (!budget.expense_type) return false;
+      return (
+        tx.expense_type === budget.expense_type ||
+        (tx.tags?.includes(budget.expense_type) ?? false)
+      );
+    }
+
+    if (scope === 'multi_category') {
+      const ids =
+        budget.category_ids && budget.category_ids.length > 0
+          ? budget.category_ids
+          : budget.category
+            ? [budget.category]
+            : [];
+      return ids.includes(tx.category);
+    }
+
+    return tx.category === budget.category;
+  }
+
   const budgetProgressList = computed<BudgetProgressItem[]>(() => {
     const now = new Date();
-    const monthPrefix = currentMonthKey.value;
-    const sevenDaysAgo = new Date(now);
-    sevenDaysAgo.setDate(now.getDate() - 6);
-    const weekStartKey = toLocalDateKey(sevenDaysAgo.toISOString());
 
-    const totalDaysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-    const remainingMonthDays = Math.max(1, totalDaysInMonth - now.getDate() + 1);
-    const dayOfWeek = (now.getDay() + 6) % 7;
-    const remainingWeekDays = Math.max(1, 7 - dayOfWeek);
-
-    return budgets.value.map((budget) => {
+    return activeBudgets.value.map((budget) => {
+      const win = getBudgetPeriodWindow(budget, now);
       let spentCents = 0;
+      let prevSpentCents = 0;
+
       for (const tx of transactions.value) {
-        if (tx.deleted_at || tx.type !== 'expense' || tx.category !== budget.category) {
-          continue;
-        }
+        if (!doesTxMatchBudgetScope(tx, budget)) continue;
         const txDay = toLocalDateKey(tx.date);
-        if (budget.period === 'monthly' && txDay.slice(0, 7) === monthPrefix) {
-          spentCents += Math.trunc(tx.amount);
-        } else if (budget.period === 'weekly' && txDay >= weekStartKey) {
-          spentCents += Math.trunc(tx.amount);
+        const amt = Math.trunc(tx.amount);
+        if (txDay >= win.startYmd && txDay <= win.endYmd) {
+          spentCents += amt;
+        } else if (
+          budget.rollover_unused &&
+          win.prevStartYmd &&
+          win.prevEndYmd &&
+          txDay >= win.prevStartYmd &&
+          txDay <= win.prevEndYmd
+        ) {
+          prevSpentCents += amt;
         }
       }
 
-      const limit = Math.max(1, Math.trunc(budget.amount_limit));
-      const remainingCents = Math.max(0, limit - spentCents);
-      const remainingDays =
-        budget.period === 'monthly' ? remainingMonthDays : remainingWeekDays;
-      const dailyAllowanceCents = Math.floor(remainingCents / remainingDays);
-      const percent = Math.round((spentCents * 100) / limit);
+      const baseLimitCents = Math.max(1, Math.trunc(budget.amount_limit));
+      const budgetCreatedYmd = budget.created ? budget.created.slice(0, 10) : '';
+      const hasPrevHistory =
+        Boolean(win.prevStartYmd && win.prevEndYmd) &&
+        (prevSpentCents > 0 || (Boolean(budgetCreatedYmd) && budgetCreatedYmd <= win.prevEndYmd));
+
+      const rolloverCents =
+        budget.rollover_unused && hasPrevHistory
+          ? Math.max(0, baseLimitCents - prevSpentCents)
+          : 0;
+      const effectiveLimitCents = baseLimitCents + rolloverCents;
+      const remainingCents = Math.max(0, effectiveLimitCents - spentCents);
+      const dailyAllowanceCents = Math.floor(remainingCents / win.remainingDays);
+      const percent = Math.round((spentCents * 100) / effectiveLimitCents);
       const thresholdState: BudgetProgressItem['thresholdState'] =
         percent > 95 ? 'danger' : percent >= 75 ? 'warning' : 'normal';
 
+      const scope: BudgetScopeType = budget.scope_type || 'single_category';
+      const primaryCategory = categoryById.value.get(budget.category);
+      const scopedCategories = (
+        budget.category_ids?.length
+          ? budget.category_ids
+          : budget.category
+            ? [budget.category]
+            : []
+      )
+        .map((cid) => categoryById.value.get(cid))
+        .filter((c): c is Category => Boolean(c));
+      const scopedExpenseType = budget.expense_type
+        ? transactionTypeById.value.get(budget.expense_type)
+        : undefined;
+
+      let displayName = budget.name?.trim() || '';
+      let displayIcon = budget.icon || '';
+      let displayColor = budget.color || '';
+      let scopeBadgeLabel = '';
+
+      if (scope === 'expense_type') {
+        if (!displayName) displayName = scopedExpenseType?.name || 'Tipo spesa';
+        if (!displayIcon) displayIcon = scopedExpenseType?.icon || 'tag';
+        if (!displayColor) displayColor = scopedExpenseType?.color || '#0066FF';
+        scopeBadgeLabel = `Tipo: ${scopedExpenseType?.name || 'Personalizzato'}`;
+      } else if (scope === 'multi_category') {
+        const names = scopedCategories.map((c) => c.name);
+        if (!displayName) {
+          displayName =
+            names.length > 2
+              ? `${names.slice(0, 2).join(' + ')} +${names.length - 2}`
+              : names.join(' + ') || 'Multi-categoria';
+        }
+        if (!displayIcon) displayIcon = scopedCategories[0]?.icon || 'layers';
+        if (!displayColor) displayColor = scopedCategories[0]?.color || '#0066FF';
+        scopeBadgeLabel = `${scopedCategories.length} categorie`;
+      } else {
+        if (!displayName) displayName = primaryCategory?.name || 'Categoria';
+        if (!displayIcon) displayIcon = primaryCategory?.icon || 'tag';
+        if (!displayColor) displayColor = primaryCategory?.color || '#0066FF';
+        scopeBadgeLabel = primaryCategory?.name || 'Categoria';
+      }
+
       return {
         budget,
-        category: categoryById.value.get(budget.category),
+        category: primaryCategory ?? scopedCategories[0],
+        categories: scopedCategories,
+        expenseType: scopedExpenseType,
+        displayName,
+        displayIcon,
+        displayColor,
+        scopeBadgeLabel,
+        periodLabel: win.periodLabel,
+        baseLimitCents,
+        rolloverCents,
+        effectiveLimitCents,
         spentCents,
         remainingCents,
         dailyAllowanceCents,
-        remainingDays,
+        remainingDays: win.remainingDays,
         percent,
         thresholdState,
       };
     });
   });
 
+  // --- Transactions ---
   async function createTransaction(input: {
     account: string;
     to_account?: string;
     category?: string;
     type: TransactionType;
+    expenseType?: string;
+    tags?: string[];
     amountCents: number;
     dateIso?: string;
     note?: string;
@@ -619,6 +1046,12 @@ export const useFinanceStore = defineStore('finance', () => {
         (input.receiptBlob.type === 'application/pdf' ? 'ricevuta_locale.pdf' : 'ricevuta_locale.jpg')
       : '';
 
+    const normalizedExpenseType = input.type === 'transfer' ? '' : (input.expenseType ?? '');
+    const normalizedTags =
+      input.type === 'transfer'
+        ? []
+        : Array.from(new Set((input.tags ?? []).filter(Boolean)));
+
     const record: Transaction = {
       id,
       user: uid,
@@ -626,6 +1059,8 @@ export const useFinanceStore = defineStore('finance', () => {
       to_account: input.type === 'transfer' ? (input.to_account ?? '') : '',
       category: input.type === 'transfer' ? '' : (input.category ?? ''),
       type: input.type,
+      expense_type: normalizedExpenseType,
+      tags: normalizedTags,
       amount: safeAmount,
       date: dateIso,
       note: (input.note ?? '').trim().slice(0, 240),
@@ -647,6 +1082,8 @@ export const useFinanceStore = defineStore('finance', () => {
         to_account: record.to_account,
         category: record.category,
         type: record.type,
+        expense_type: record.expense_type ?? '',
+        tags: record.tags ?? [],
         amount: record.amount,
         date: record.date,
         note: record.note,
@@ -748,9 +1185,13 @@ export const useFinanceStore = defineStore('finance', () => {
     await loadFromDexie();
   }
 
+  // --- Accounts ---
   async function createAccount(input: {
     name: string;
-    type: AccountType;
+    type?: AccountType;
+    accountTypeId?: string;
+    icon?: string;
+    includeInNetWorth?: boolean;
     initialBalanceCents: number;
     currency?: SupportedCurrency;
     color: string;
@@ -758,16 +1199,35 @@ export const useFinanceStore = defineStore('finance', () => {
     const uid = pb.authStore.record?.id;
     if (!uid) throw new Error('Utente non autenticato');
 
+    const resolvedTypeObj = input.accountTypeId
+      ? accountTypeById.value.get(input.accountTypeId)
+      : input.type
+        ? accountTypeByCode.value.get(input.type)
+        : undefined;
+
+    const rawCode = resolvedTypeObj?.code || input.type || 'checking';
+    const pbSelectType = KNOWN_PB_ACCOUNT_TYPES.has(rawCode) ? rawCode : 'custom';
+
     const id = generatePbId();
     const nowIso = new Date().toISOString();
+    const nextOrder =
+      accounts.value.reduce((max, a) => Math.max(max, a.sort_order ?? 0), 0) + 1;
+
     const account: Account = {
       id,
       user: uid,
       name: input.name.trim().slice(0, 60),
-      type: input.type,
+      type: pbSelectType,
+      account_type: resolvedTypeObj?.id || input.accountTypeId || '',
+      icon: input.icon || resolvedTypeObj?.icon || 'landmark',
+      include_in_net_worth:
+        typeof input.includeInNetWorth === 'boolean'
+          ? input.includeInNetWorth
+          : (resolvedTypeObj?.include_in_net_worth ?? true),
+      sort_order: nextOrder,
       initial_balance: Math.trunc(input.initialBalanceCents),
       currency: input.currency || 'EUR',
-      color: input.color || '#0066FF',
+      color: input.color || resolvedTypeObj?.color || '#0066FF',
       archived: false,
       created: nowIso,
       updated: nowIso,
@@ -783,6 +1243,10 @@ export const useFinanceStore = defineStore('finance', () => {
         user: account.user,
         name: account.name,
         type: account.type,
+        account_type: account.account_type ?? '',
+        icon: account.icon ?? 'landmark',
+        include_in_net_worth: account.include_in_net_worth ?? true,
+        sort_order: account.sort_order ?? nextOrder,
         initial_balance: account.initial_balance,
         currency: account.currency,
         color: account.color,
@@ -798,7 +1262,10 @@ export const useFinanceStore = defineStore('finance', () => {
     id: string,
     input: {
       name: string;
-      type: AccountType;
+      type?: AccountType;
+      accountTypeId?: string;
+      icon?: string;
+      includeInNetWorth?: boolean;
       initialBalanceCents: number;
       currency?: SupportedCurrency;
       color: string;
@@ -808,11 +1275,26 @@ export const useFinanceStore = defineStore('finance', () => {
     const existing = await db.accounts.get(id);
     if (!existing) return null;
 
+    const resolvedTypeObj = input.accountTypeId
+      ? accountTypeById.value.get(input.accountTypeId)
+      : input.type
+        ? accountTypeByCode.value.get(input.type)
+        : resolveAccountType(existing);
+
+    const rawCode = resolvedTypeObj?.code || input.type || existing.type || 'checking';
+    const pbSelectType = KNOWN_PB_ACCOUNT_TYPES.has(rawCode) ? rawCode : 'custom';
+
     const nowIso = new Date().toISOString();
     const updated: Account = {
       ...existing,
       name: input.name.trim().slice(0, 60),
-      type: input.type,
+      type: pbSelectType,
+      account_type: resolvedTypeObj?.id || input.accountTypeId || existing.account_type || '',
+      icon: input.icon || resolvedTypeObj?.icon || existing.icon || 'landmark',
+      include_in_net_worth:
+        typeof input.includeInNetWorth === 'boolean'
+          ? input.includeInNetWorth
+          : (existing.include_in_net_worth ?? resolvedTypeObj?.include_in_net_worth ?? true),
       initial_balance: Math.trunc(input.initialBalanceCents),
       currency: input.currency || existing.currency || 'EUR',
       color: input.color || existing.color || '#0066FF',
@@ -828,6 +1310,9 @@ export const useFinanceStore = defineStore('finance', () => {
       payload: {
         name: updated.name,
         type: updated.type,
+        account_type: updated.account_type ?? '',
+        icon: updated.icon ?? 'landmark',
+        include_in_net_worth: updated.include_in_net_worth ?? true,
         initial_balance: updated.initial_balance,
         currency: updated.currency,
         color: updated.color,
@@ -867,11 +1352,748 @@ export const useFinanceStore = defineStore('finance', () => {
     await loadFromDexie();
   }
 
+  // --- Custom Categories CRUD, Reordering & Safe Deletion ---
+  async function createCategory(input: {
+    name: string;
+    type: CategoryType;
+    icon: string;
+    color: string;
+    parent?: string;
+  }): Promise<Category> {
+    const uid = pb.authStore.record?.id;
+    if (!uid) throw new Error('Utente non autenticato');
+
+    const id = generatePbId();
+    const nowIso = new Date().toISOString();
+    const nextOrder =
+      categories.value.reduce((max, c) => Math.max(max, c.sort_order ?? 0), 0) + 1;
+
+    const category: Category = {
+      id,
+      user: uid,
+      name: input.name.trim().slice(0, 60),
+      type: input.type,
+      icon: input.icon || 'tag',
+      color: input.color || '#0066FF',
+      parent: input.parent || '',
+      sort_order: nextOrder,
+      archived: false,
+      created: nowIso,
+      updated: nowIso,
+    };
+
+    await db.categories.put(category);
+    await syncEngine.enqueueMutation({
+      id,
+      collection: 'categories',
+      operation: 'create',
+      payload: {
+        id: category.id,
+        user: category.user,
+        name: category.name,
+        type: category.type,
+        icon: category.icon,
+        color: category.color,
+        parent: category.parent ?? '',
+        sort_order: category.sort_order ?? nextOrder,
+        archived: false,
+      },
+    });
+
+    await loadFromDexie();
+    return category;
+  }
+
+  async function updateCategory(
+    id: string,
+    input: {
+      name: string;
+      type: CategoryType;
+      icon: string;
+      color: string;
+      parent?: string;
+    },
+  ): Promise<Category | null> {
+    const existing = await db.categories.get(id);
+    if (!existing) return null;
+
+    const nowIso = new Date().toISOString();
+    const updated: Category = {
+      ...existing,
+      name: input.name.trim().slice(0, 60),
+      type: input.type,
+      icon: input.icon || existing.icon || 'tag',
+      color: input.color || existing.color || '#0066FF',
+      parent: input.parent ?? existing.parent ?? '',
+      updated: nowIso,
+    };
+
+    await db.categories.put(updated);
+    await syncEngine.enqueueMutation({
+      id: existing.id,
+      collection: 'categories',
+      operation: 'update',
+      payload: {
+        name: updated.name,
+        type: updated.type,
+        icon: updated.icon,
+        color: updated.color,
+        parent: updated.parent ?? '',
+      },
+    });
+
+    await loadFromDexie();
+    return updated;
+  }
+
+  async function toggleArchiveCategory(id: string): Promise<void> {
+    const existing = await db.categories.get(id);
+    if (!existing) return;
+
+    const nextArchived = !existing.archived;
+    const updated: Category = {
+      ...existing,
+      archived: nextArchived,
+      updated: new Date().toISOString(),
+    };
+    await db.categories.put(updated);
+    await syncEngine.enqueueMutation({
+      id: existing.id,
+      collection: 'categories',
+      operation: 'update',
+      payload: { archived: nextArchived },
+    });
+    await loadFromDexie();
+  }
+
+  async function reorderCategories(orderedIds: string[]): Promise<void> {
+    const nowIso = new Date().toISOString();
+    for (let i = 0; i < orderedIds.length; i += 1) {
+      const catId = orderedIds[i];
+      if (!catId) continue;
+      const existing = await db.categories.get(catId);
+      if (!existing) continue;
+      const nextOrder = i + 1;
+      if (existing.sort_order === nextOrder) continue;
+      await db.categories.put({ ...existing, sort_order: nextOrder, updated: nowIso });
+      await syncEngine.enqueueMutation({
+        id: catId,
+        collection: 'categories',
+        operation: 'update',
+        payload: { sort_order: nextOrder },
+      });
+    }
+    await loadFromDexie();
+  }
+
+  function getCategoryUsageStats(categoryId: string): UsageStats {
+    const transactionsCount = transactions.value.filter(
+      (t) => !t.deleted_at && t.category === categoryId,
+    ).length;
+    const recurringRulesCount = recurringRules.value.filter(
+      (r) => r.category === categoryId,
+    ).length;
+    const budgetsCount = budgets.value.filter(
+      (b) => b.category === categoryId || (b.category_ids?.includes(categoryId) ?? false),
+    ).length;
+    return {
+      transactionsCount,
+      recurringRulesCount,
+      budgetsCount,
+      accountsCount: 0,
+      totalCount: transactionsCount + recurringRulesCount + budgetsCount,
+    };
+  }
+
+  async function deleteCategory(id: string, reassignToCategoryId?: string): Promise<void> {
+    const existing = await db.categories.get(id);
+    if (!existing) return;
+
+    const usage = getCategoryUsageStats(id);
+    if (usage.totalCount > 0 && !reassignToCategoryId) {
+      throw new Error(
+        'Impossibile eliminare: questa categoria è collegata a movimenti, ricorrenze o budget attivi.',
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    if (reassignToCategoryId) {
+      const allTxs = await db.transactions.where('category').equals(id).toArray();
+      for (const tx of allTxs) {
+        const updatedTx: Transaction = {
+          ...tx,
+          category: reassignToCategoryId,
+          updated: nowIso,
+        };
+        await db.transactions.put(updatedTx);
+        await syncEngine.enqueueMutation({
+          id: tx.id,
+          collection: 'transactions',
+          operation: 'update',
+          payload: {
+            category: reassignToCategoryId,
+            amount: updatedTx.amount,
+            note: updatedTx.note,
+            foreign_amount_cents: updatedTx.foreign_amount_cents ?? 0,
+            foreign_currency: updatedTx.foreign_currency ?? '',
+            expense_type: updatedTx.expense_type ?? '',
+            tags: updatedTx.tags ?? [],
+          },
+        });
+      }
+
+      const allRules = await db.recurring_rules.where('category').equals(id).toArray();
+      for (const rule of allRules) {
+        const updatedRule: RecurringRule = {
+          ...rule,
+          category: reassignToCategoryId,
+          updated: nowIso,
+        };
+        await db.recurring_rules.put(updatedRule);
+        await syncEngine.enqueueMutation({
+          id: rule.id,
+          collection: 'recurring_rules',
+          operation: 'update',
+          payload: { category: reassignToCategoryId },
+        });
+      }
+
+      const allBudgets = await db.budgets.toArray();
+      for (const budget of allBudgets) {
+        const matchesPrimary = budget.category === id;
+        const matchesMulti = budget.category_ids?.includes(id) ?? false;
+        if (!matchesPrimary && !matchesMulti) continue;
+
+        const nextCatIds = Array.from(
+          new Set(
+            (budget.category_ids ?? []).map((cid) => (cid === id ? reassignToCategoryId : cid)),
+          ),
+        );
+        const nextPrimary = matchesPrimary ? reassignToCategoryId : budget.category;
+        const updatedBudget: Budget = {
+          ...budget,
+          category: nextPrimary,
+          category_ids: nextCatIds,
+          updated: nowIso,
+        };
+        await db.budgets.put(updatedBudget);
+        await syncEngine.enqueueMutation({
+          id: budget.id,
+          collection: 'budgets',
+          operation: 'update',
+          payload: {
+            name: updatedBudget.name ?? '',
+            category: nextPrimary,
+            category_ids: nextCatIds,
+            amount_limit: updatedBudget.amount_limit,
+            scope_type: updatedBudget.scope_type ?? 'single_category',
+            expense_type: updatedBudget.expense_type ?? '',
+            start_date: updatedBudget.start_date ?? '',
+            end_date: updatedBudget.end_date ?? '',
+            rollover_unused: Boolean(updatedBudget.rollover_unused),
+            icon: updatedBudget.icon ?? '',
+            color: updatedBudget.color ?? '',
+          },
+        });
+      }
+    }
+
+    await db.categories.delete(id);
+    await syncEngine.enqueueMutation({
+      id,
+      collection: 'categories',
+      operation: 'delete',
+      payload: {},
+    });
+    await loadFromDexie();
+  }
+
+  // --- Custom Account Types CRUD, Reordering & Safe Deletion ---
+  async function createAccountType(input: {
+    name: string;
+    icon: string;
+    color: string;
+    includeInNetWorth: boolean;
+  }): Promise<CustomAccountType> {
+    const uid = pb.authStore.record?.id;
+    if (!uid) throw new Error('Utente non autenticato');
+
+    const id = generatePbId();
+    const nowIso = new Date().toISOString();
+    const nextOrder =
+      accountTypes.value.reduce((max, t) => Math.max(max, t.sort_order ?? 0), 0) + 1;
+
+    const record: CustomAccountType = {
+      id,
+      user: uid,
+      code: 'custom',
+      name: input.name.trim().slice(0, 60),
+      icon: input.icon || 'landmark',
+      color: input.color || '#0066FF',
+      include_in_net_worth: input.includeInNetWorth,
+      sort_order: nextOrder,
+      archived: false,
+      created: nowIso,
+      updated: nowIso,
+    };
+
+    await db.account_types.put(record);
+    await syncEngine.enqueueMutation({
+      id,
+      collection: 'account_types',
+      operation: 'create',
+      payload: {
+        id: record.id,
+        user: record.user,
+        code: record.code,
+        name: record.name,
+        icon: record.icon,
+        color: record.color,
+        include_in_net_worth: record.include_in_net_worth,
+        sort_order: record.sort_order,
+        archived: false,
+      },
+    });
+    await loadFromDexie();
+    return record;
+  }
+
+  async function updateAccountType(
+    id: string,
+    input: {
+      name: string;
+      icon: string;
+      color: string;
+      includeInNetWorth: boolean;
+    },
+  ): Promise<CustomAccountType | null> {
+    const existing = await db.account_types.get(id);
+    if (!existing) return null;
+
+    const nowIso = new Date().toISOString();
+    const updated: CustomAccountType = {
+      ...existing,
+      name: input.name.trim().slice(0, 60),
+      icon: input.icon || existing.icon || 'landmark',
+      color: input.color || existing.color || '#0066FF',
+      include_in_net_worth: input.includeInNetWorth,
+      updated: nowIso,
+    };
+
+    await db.account_types.put(updated);
+    await syncEngine.enqueueMutation({
+      id: existing.id,
+      collection: 'account_types',
+      operation: 'update',
+      payload: {
+        code: updated.code,
+        name: updated.name,
+        icon: updated.icon,
+        color: updated.color,
+        include_in_net_worth: updated.include_in_net_worth,
+      },
+    });
+
+    // Propagate include_in_net_worth / icon changes to linked accounts
+    const linkedAccounts = accounts.value.filter((a) => resolveAccountType(a)?.id === id);
+    for (const acc of linkedAccounts) {
+      const updatedAcc: Account = {
+        ...acc,
+        include_in_net_worth: updated.include_in_net_worth,
+        icon: updated.icon,
+        updated: nowIso,
+      };
+      await db.accounts.put(updatedAcc);
+      await syncEngine.enqueueMutation({
+        id: acc.id,
+        collection: 'accounts',
+        operation: 'update',
+        payload: {
+          name: updatedAcc.name,
+          initial_balance: updatedAcc.initial_balance,
+          account_type: updatedAcc.account_type ?? id,
+          icon: updated.icon,
+          include_in_net_worth: updated.include_in_net_worth,
+        },
+      });
+    }
+
+    await loadFromDexie();
+    return updated;
+  }
+
+  async function toggleArchiveAccountType(id: string): Promise<void> {
+    const existing = await db.account_types.get(id);
+    if (!existing) return;
+    const nextArchived = !existing.archived;
+    await db.account_types.put({
+      ...existing,
+      archived: nextArchived,
+      updated: new Date().toISOString(),
+    });
+    await syncEngine.enqueueMutation({
+      id,
+      collection: 'account_types',
+      operation: 'update',
+      payload: { archived: nextArchived },
+    });
+    await loadFromDexie();
+  }
+
+  async function reorderAccountTypes(orderedIds: string[]): Promise<void> {
+    const nowIso = new Date().toISOString();
+    for (let i = 0; i < orderedIds.length; i += 1) {
+      const typeId = orderedIds[i];
+      if (!typeId) continue;
+      const existing = await db.account_types.get(typeId);
+      if (!existing) continue;
+      const nextOrder = i + 1;
+      if (existing.sort_order === nextOrder) continue;
+      await db.account_types.put({ ...existing, sort_order: nextOrder, updated: nowIso });
+      await syncEngine.enqueueMutation({
+        id: typeId,
+        collection: 'account_types',
+        operation: 'update',
+        payload: { sort_order: nextOrder },
+      });
+    }
+    await loadFromDexie();
+  }
+
+  function getAccountTypeUsageStats(accountTypeId: string): UsageStats {
+    const accountsCount = accounts.value.filter(
+      (a) => resolveAccountType(a)?.id === accountTypeId,
+    ).length;
+    return {
+      transactionsCount: 0,
+      recurringRulesCount: 0,
+      budgetsCount: 0,
+      accountsCount,
+      totalCount: accountsCount,
+    };
+  }
+
+  async function deleteAccountType(id: string, reassignToAccountTypeId?: string): Promise<void> {
+    const existing = await db.account_types.get(id);
+    if (!existing) return;
+
+    const usage = getAccountTypeUsageStats(id);
+    if (usage.totalCount > 0 && !reassignToAccountTypeId) {
+      throw new Error('Impossibile eliminare: questo tipo di conto è collegato a conti attivi.');
+    }
+
+    const nowIso = new Date().toISOString();
+    if (reassignToAccountTypeId) {
+      const targetType = accountTypeById.value.get(reassignToAccountTypeId);
+      const linked = accounts.value.filter((a) => resolveAccountType(a)?.id === id);
+      for (const acc of linked) {
+        const pbType =
+          targetType?.code && KNOWN_PB_ACCOUNT_TYPES.has(targetType.code)
+            ? targetType.code
+            : 'custom';
+        const updatedAcc: Account = {
+          ...acc,
+          type: pbType,
+          account_type: reassignToAccountTypeId,
+          icon: targetType?.icon || acc.icon,
+          include_in_net_worth: targetType?.include_in_net_worth ?? acc.include_in_net_worth,
+          updated: nowIso,
+        };
+        await db.accounts.put(updatedAcc);
+        await syncEngine.enqueueMutation({
+          id: acc.id,
+          collection: 'accounts',
+          operation: 'update',
+          payload: {
+            name: updatedAcc.name,
+            type: updatedAcc.type,
+            account_type: reassignToAccountTypeId,
+            icon: updatedAcc.icon ?? 'landmark',
+            include_in_net_worth: updatedAcc.include_in_net_worth ?? true,
+            initial_balance: updatedAcc.initial_balance,
+          },
+        });
+      }
+    }
+
+    await db.account_types.delete(id);
+    await syncEngine.enqueueMutation({
+      id,
+      collection: 'account_types',
+      operation: 'delete',
+      payload: {},
+    });
+    await loadFromDexie();
+  }
+
+  // --- Custom Transaction / Expense Types CRUD, Reordering & Safe Deletion ---
+  async function createTransactionType(input: {
+    name: string;
+    appliesTo: CategoryType;
+    icon: string;
+    color: string;
+  }): Promise<CustomTransactionType> {
+    const uid = pb.authStore.record?.id;
+    if (!uid) throw new Error('Utente non autenticato');
+
+    const id = generatePbId();
+    const nowIso = new Date().toISOString();
+    const nextOrder =
+      transactionTypes.value.reduce((max, t) => Math.max(max, t.sort_order ?? 0), 0) + 1;
+
+    const record: CustomTransactionType = {
+      id,
+      user: uid,
+      code: 'custom',
+      name: input.name.trim().slice(0, 60),
+      applies_to: input.appliesTo,
+      icon: input.icon || 'tag',
+      color: input.color || '#0066FF',
+      sort_order: nextOrder,
+      archived: false,
+      created: nowIso,
+      updated: nowIso,
+    };
+
+    await db.transaction_types.put(record);
+    await syncEngine.enqueueMutation({
+      id,
+      collection: 'transaction_types',
+      operation: 'create',
+      payload: {
+        id: record.id,
+        user: record.user,
+        code: record.code,
+        name: record.name,
+        applies_to: record.applies_to,
+        icon: record.icon,
+        color: record.color,
+        sort_order: record.sort_order,
+        archived: false,
+      },
+    });
+    await loadFromDexie();
+    return record;
+  }
+
+  async function updateTransactionType(
+    id: string,
+    input: {
+      name: string;
+      appliesTo: CategoryType;
+      icon: string;
+      color: string;
+    },
+  ): Promise<CustomTransactionType | null> {
+    const existing = await db.transaction_types.get(id);
+    if (!existing) return null;
+
+    const updated: CustomTransactionType = {
+      ...existing,
+      name: input.name.trim().slice(0, 60),
+      applies_to: input.appliesTo,
+      icon: input.icon || existing.icon || 'tag',
+      color: input.color || existing.color || '#0066FF',
+      updated: new Date().toISOString(),
+    };
+
+    await db.transaction_types.put(updated);
+    await syncEngine.enqueueMutation({
+      id: existing.id,
+      collection: 'transaction_types',
+      operation: 'update',
+      payload: {
+        code: updated.code,
+        name: updated.name,
+        applies_to: updated.applies_to,
+        icon: updated.icon,
+        color: updated.color,
+      },
+    });
+    await loadFromDexie();
+    return updated;
+  }
+
+  async function toggleArchiveTransactionType(id: string): Promise<void> {
+    const existing = await db.transaction_types.get(id);
+    if (!existing) return;
+    const nextArchived = !existing.archived;
+    await db.transaction_types.put({
+      ...existing,
+      archived: nextArchived,
+      updated: new Date().toISOString(),
+    });
+    await syncEngine.enqueueMutation({
+      id,
+      collection: 'transaction_types',
+      operation: 'update',
+      payload: { archived: nextArchived },
+    });
+    await loadFromDexie();
+  }
+
+  async function reorderTransactionTypes(orderedIds: string[]): Promise<void> {
+    const nowIso = new Date().toISOString();
+    for (let i = 0; i < orderedIds.length; i += 1) {
+      const typeId = orderedIds[i];
+      if (!typeId) continue;
+      const existing = await db.transaction_types.get(typeId);
+      if (!existing) continue;
+      const nextOrder = i + 1;
+      if (existing.sort_order === nextOrder) continue;
+      await db.transaction_types.put({ ...existing, sort_order: nextOrder, updated: nowIso });
+      await syncEngine.enqueueMutation({
+        id: typeId,
+        collection: 'transaction_types',
+        operation: 'update',
+        payload: { sort_order: nextOrder },
+      });
+    }
+    await loadFromDexie();
+  }
+
+  function getTransactionTypeUsageStats(typeId: string): UsageStats {
+    const transactionsCount = transactions.value.filter(
+      (t) => !t.deleted_at && (t.expense_type === typeId || (t.tags?.includes(typeId) ?? false)),
+    ).length;
+    const recurringRulesCount = recurringRules.value.filter(
+      (r) => r.expense_type === typeId,
+    ).length;
+    const budgetsCount = budgets.value.filter(
+      (b) => b.scope_type === 'expense_type' && b.expense_type === typeId,
+    ).length;
+    return {
+      transactionsCount,
+      recurringRulesCount,
+      budgetsCount,
+      accountsCount: 0,
+      totalCount: transactionsCount + recurringRulesCount + budgetsCount,
+    };
+  }
+
+  async function deleteTransactionType(id: string, reassignToTypeId?: string): Promise<void> {
+    const existing = await db.transaction_types.get(id);
+    if (!existing) return;
+
+    const usage = getTransactionTypeUsageStats(id);
+    if (usage.totalCount > 0 && !reassignToTypeId) {
+      throw new Error(
+        'Impossibile eliminare: questo tipo di spesa è collegato a movimenti, ricorrenze o budget.',
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    if (reassignToTypeId) {
+      const allTxs = await db.transactions.toArray();
+      for (const tx of allTxs) {
+        const matchesPrimary = tx.expense_type === id;
+        const matchesTag = tx.tags?.includes(id) ?? false;
+        if (!matchesPrimary && !matchesTag) continue;
+
+        const nextExpenseType = matchesPrimary ? reassignToTypeId : tx.expense_type;
+        const nextTags = Array.from(
+          new Set((tx.tags ?? []).map((t) => (t === id ? reassignToTypeId : t))),
+        );
+        const updatedTx: Transaction = {
+          ...tx,
+          expense_type: nextExpenseType,
+          tags: nextTags,
+          updated: nowIso,
+        };
+        await db.transactions.put(updatedTx);
+        await syncEngine.enqueueMutation({
+          id: tx.id,
+          collection: 'transactions',
+          operation: 'update',
+          payload: {
+            amount: updatedTx.amount,
+            note: updatedTx.note,
+            foreign_amount_cents: updatedTx.foreign_amount_cents ?? 0,
+            foreign_currency: updatedTx.foreign_currency ?? '',
+            expense_type: nextExpenseType ?? '',
+            tags: nextTags,
+          },
+        });
+      }
+
+      const allRules = await db.recurring_rules.where('expense_type').equals(id).toArray();
+      for (const rule of allRules) {
+        const updatedRule: RecurringRule = {
+          ...rule,
+          expense_type: reassignToTypeId,
+          updated: nowIso,
+        };
+        await db.recurring_rules.put(updatedRule);
+        await syncEngine.enqueueMutation({
+          id: rule.id,
+          collection: 'recurring_rules',
+          operation: 'update',
+          payload: {
+            name: updatedRule.name,
+            original_amount: updatedRule.original_amount,
+            note: updatedRule.note,
+            expense_type: reassignToTypeId,
+          },
+        });
+      }
+
+      const allBudgets = await db.budgets.where('expense_type').equals(id).toArray();
+      for (const budget of allBudgets) {
+        const updatedBudget: Budget = {
+          ...budget,
+          expense_type: reassignToTypeId,
+          updated: nowIso,
+        };
+        await db.budgets.put(updatedBudget);
+        await syncEngine.enqueueMutation({
+          id: budget.id,
+          collection: 'budgets',
+          operation: 'update',
+          payload: {
+            name: updatedBudget.name ?? '',
+            amount_limit: updatedBudget.amount_limit,
+            scope_type: updatedBudget.scope_type ?? 'expense_type',
+            category_ids: updatedBudget.category_ids ?? [],
+            expense_type: reassignToTypeId,
+            start_date: updatedBudget.start_date ?? '',
+            end_date: updatedBudget.end_date ?? '',
+            rollover_unused: Boolean(updatedBudget.rollover_unused),
+            icon: updatedBudget.icon ?? '',
+            color: updatedBudget.color ?? '',
+          },
+        });
+      }
+    }
+
+    if (selectedExpenseTypeId.value === id) {
+      selectedExpenseTypeId.value = 'all';
+    }
+
+    await db.transaction_types.delete(id);
+    await syncEngine.enqueueMutation({
+      id,
+      collection: 'transaction_types',
+      operation: 'delete',
+      payload: {},
+    });
+    await loadFromDexie();
+  }
+
+  // --- Budgets ---
   async function upsertBudget(input: {
     id?: string;
-    category: string;
+    name?: string;
+    icon?: string;
+    color?: string;
+    scopeType?: BudgetScopeType;
+    category?: string;
+    categoryIds?: string[];
+    expenseType?: string;
     amountLimitCents: number;
     period: BudgetPeriod;
+    startDate?: string;
+    endDate?: string;
+    rolloverUnused?: boolean;
   }): Promise<Budget> {
     const uid = pb.authStore.record?.id;
     if (!uid) throw new Error('Utente non autenticato');
@@ -879,17 +2101,38 @@ export const useFinanceStore = defineStore('finance', () => {
     const safeLimit = Math.trunc(input.amountLimitCents);
     if (safeLimit < 1) throw new Error('Limite budget non valido');
 
-    const existing = input.id
-      ? budgets.value.find((b) => b.id === input.id)
-      : budgets.value.find((b) => b.category === input.category && b.period === input.period);
+    const scopeType: BudgetScopeType = input.scopeType || 'single_category';
+    const cleanCatIds =
+      scopeType === 'multi_category'
+        ? Array.from(new Set((input.categoryIds ?? []).filter(Boolean)))
+        : scopeType === 'single_category' && input.category
+          ? [input.category]
+          : [];
+    const primaryCategory =
+      scopeType === 'expense_type' ? '' : (cleanCatIds[0] || input.category || '');
+    const expenseTypeId = scopeType === 'expense_type' ? (input.expenseType || '') : '';
+    const startDate = input.period === 'custom_range' ? (input.startDate || '') : '';
+    const endDate = input.period === 'custom_range' ? (input.endDate || '') : '';
+    const rolloverUnused = Boolean(input.rolloverUnused);
+
+    const existing = input.id ? budgets.value.find((b) => b.id === input.id) : undefined;
     const nowIso = new Date().toISOString();
 
     if (existing) {
       const updated: Budget = {
         ...existing,
-        category: input.category,
+        name: (input.name ?? '').trim().slice(0, 80),
+        icon: input.icon ?? existing.icon ?? '',
+        color: input.color ?? existing.color ?? '',
+        scope_type: scopeType,
+        category: primaryCategory,
+        category_ids: cleanCatIds,
+        expense_type: expenseTypeId,
         amount_limit: safeLimit,
         period: input.period,
+        start_date: startDate,
+        end_date: endDate,
+        rollover_unused: rolloverUnused,
         updated: nowIso,
       };
       await db.budgets.put(updated);
@@ -898,9 +2141,18 @@ export const useFinanceStore = defineStore('finance', () => {
         collection: 'budgets',
         operation: 'update',
         payload: {
+          name: updated.name ?? '',
+          icon: updated.icon ?? '',
+          color: updated.color ?? '',
+          scope_type: updated.scope_type ?? 'single_category',
           category: updated.category,
+          category_ids: updated.category_ids ?? [],
+          expense_type: updated.expense_type ?? '',
           amount_limit: updated.amount_limit,
           period: updated.period,
+          start_date: updated.start_date ?? '',
+          end_date: updated.end_date ?? '',
+          rollover_unused: Boolean(updated.rollover_unused),
         },
       });
       await loadFromDexie();
@@ -908,12 +2160,24 @@ export const useFinanceStore = defineStore('finance', () => {
     }
 
     const id = generatePbId();
+    const nextOrder = budgets.value.reduce((max, b) => Math.max(max, b.sort_order ?? 0), 0) + 1;
     const budget: Budget = {
       id,
       user: uid,
-      category: input.category,
+      name: (input.name ?? '').trim().slice(0, 80),
+      icon: input.icon || '',
+      color: input.color || '',
+      scope_type: scopeType,
+      category: primaryCategory,
+      category_ids: cleanCatIds,
+      expense_type: expenseTypeId,
       amount_limit: safeLimit,
       period: input.period,
+      start_date: startDate,
+      end_date: endDate,
+      rollover_unused: rolloverUnused,
+      sort_order: nextOrder,
+      archived: false,
       created: nowIso,
       updated: nowIso,
     };
@@ -926,14 +2190,45 @@ export const useFinanceStore = defineStore('finance', () => {
       payload: {
         id: budget.id,
         user: budget.user,
+        name: budget.name ?? '',
+        icon: budget.icon ?? '',
+        color: budget.color ?? '',
+        scope_type: budget.scope_type ?? 'single_category',
         category: budget.category,
+        category_ids: budget.category_ids ?? [],
+        expense_type: budget.expense_type ?? '',
         amount_limit: budget.amount_limit,
         period: budget.period,
+        start_date: budget.start_date ?? '',
+        end_date: budget.end_date ?? '',
+        rollover_unused: Boolean(budget.rollover_unused),
+        sort_order: nextOrder,
+        archived: false,
       },
     });
 
     await loadFromDexie();
     return budget;
+  }
+
+  async function reorderBudgets(orderedIds: string[]): Promise<void> {
+    const nowIso = new Date().toISOString();
+    for (let i = 0; i < orderedIds.length; i += 1) {
+      const budgetId = orderedIds[i];
+      if (!budgetId) continue;
+      const existing = await db.budgets.get(budgetId);
+      if (!existing) continue;
+      const nextOrder = i + 1;
+      if (existing.sort_order === nextOrder) continue;
+      await db.budgets.put({ ...existing, sort_order: nextOrder, updated: nowIso });
+      await syncEngine.enqueueMutation({
+        id: budgetId,
+        collection: 'budgets',
+        operation: 'update',
+        payload: { sort_order: nextOrder },
+      });
+    }
+    await loadFromDexie();
   }
 
   async function deleteBudget(id: string): Promise<void> {
@@ -951,9 +2246,11 @@ export const useFinanceStore = defineStore('finance', () => {
     await loadFromDexie();
   }
 
+  // --- Recurring Rules ---
   async function createRecurringRule(input: {
     account: string;
     category: string;
+    expenseType?: string;
     name: string;
     kind: RecurringKind;
     type: RecurringRuleType;
@@ -989,6 +2286,7 @@ export const useFinanceStore = defineStore('finance', () => {
       user: uid,
       account: input.account,
       category: input.category,
+      expense_type: input.expenseType ?? '',
       name: input.name.trim().slice(0, 80),
       kind: input.kind,
       type: input.type,
@@ -1015,6 +2313,7 @@ export const useFinanceStore = defineStore('finance', () => {
         user: rule.user,
         account: rule.account,
         category: rule.category,
+        expense_type: rule.expense_type ?? '',
         name: rule.name,
         kind: rule.kind,
         type: rule.type,
@@ -1040,6 +2339,7 @@ export const useFinanceStore = defineStore('finance', () => {
     input: {
       account: string;
       category: string;
+      expenseType?: string;
       name: string;
       kind: RecurringKind;
       type: RecurringRuleType;
@@ -1074,6 +2374,7 @@ export const useFinanceStore = defineStore('finance', () => {
       ...existing,
       account: input.account,
       category: input.category,
+      expense_type: input.expenseType ?? '',
       name: input.name.trim().slice(0, 80),
       kind: input.kind,
       type: input.type,
@@ -1097,6 +2398,7 @@ export const useFinanceStore = defineStore('finance', () => {
       payload: {
         account: updated.account,
         category: updated.category,
+        expense_type: updated.expense_type ?? '',
         name: updated.name,
         kind: updated.kind,
         type: updated.type,
@@ -1168,22 +2470,41 @@ export const useFinanceStore = defineStore('finance', () => {
   }
 
   return {
+    accountTypes,
+    transactionTypes,
     accounts,
     categories,
     transactions,
     budgets,
     recurringRules,
     pendingOutboxIds,
+    selectedExpenseTypeId,
     syncStatus,
+    activeAccountTypes,
+    archivedAccountTypes,
+    activeTransactionTypes,
+    archivedTransactionTypes,
+    activeCategories,
+    archivedCategories,
     activeAccounts,
     archivedAccounts,
+    activeBudgets,
+    accountTypeById,
+    accountTypeByCode,
+    transactionTypeById,
     categoryById,
     accountById,
     recurringRuleById,
+    resolveAccountType,
+    isAccountIncludedInNetWorth,
     recurringSummary,
     getRuleAccountCents,
     accountBalancesCents,
+    totalNetWorthCents,
+    excludedNetWorthCents,
+    totalAllActiveBalanceCents,
     displayedBalanceCents,
+    accountFilteredTransactions,
     filteredTransactions,
     currentMonthKey,
     currentMonthStats,
@@ -1191,6 +2512,7 @@ export const useFinanceStore = defineStore('finance', () => {
     analyticsMonthLabel,
     analyticsMonthStats,
     analyticsCategoryBreakdown,
+    analyticsExpenseTypeBreakdown,
     multiMonthComparisonSeries,
     monthlyCashflowSeries,
     groupedTransactions,
@@ -1206,7 +2528,26 @@ export const useFinanceStore = defineStore('finance', () => {
     createAccount,
     updateAccount,
     toggleArchiveAccount,
+    createCategory,
+    updateCategory,
+    toggleArchiveCategory,
+    reorderCategories,
+    getCategoryUsageStats,
+    deleteCategory,
+    createAccountType,
+    updateAccountType,
+    toggleArchiveAccountType,
+    reorderAccountTypes,
+    getAccountTypeUsageStats,
+    deleteAccountType,
+    createTransactionType,
+    updateTransactionType,
+    toggleArchiveTransactionType,
+    reorderTransactionTypes,
+    getTransactionTypeUsageStats,
+    deleteTransactionType,
     upsertBudget,
+    reorderBudgets,
     deleteBudget,
     createRecurringRule,
     updateRecurringRule,

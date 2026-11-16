@@ -3,6 +3,8 @@ import type {
   Account,
   Budget,
   Category,
+  CustomAccountType,
+  CustomTransactionType,
   MetaEntry,
   OutboxEntry,
   RecurringRule,
@@ -11,6 +13,8 @@ import type {
 } from '@/types/models';
 
 export class PocketExpenseDB extends Dexie {
+  account_types!: Table<CustomAccountType, string>;
+  transaction_types!: Table<CustomTransactionType, string>;
   accounts!: Table<Account, string>;
   categories!: Table<Category, string>;
   transactions!: Table<Transaction, string>;
@@ -55,6 +59,21 @@ export class PocketExpenseDB extends Dexie {
       meta: 'key',
       vault_keys: 'userId',
     });
+
+    this.version(4).stores({
+      account_types: 'id, user, code, archived, sort_order, updated',
+      transaction_types: 'id, user, code, applies_to, archived, sort_order, updated',
+      accounts: 'id, user, type, account_type, archived, sort_order, updated',
+      categories: 'id, user, type, parent, archived, sort_order, updated',
+      transactions:
+        'id, user, date, category, account, to_account, type, expense_type, recurring_rule, occurrence_date, deleted_at, updated',
+      budgets: 'id, user, category, scope_type, expense_type, period, archived, sort_order, updated',
+      recurring_rules:
+        'id, user, account, category, expense_type, kind, type, frequency, next_run_date, active, updated',
+      outbox: '++seq, id, collection, operation, status, createdAt',
+      meta: 'key',
+      vault_keys: 'userId',
+    });
   }
 }
 
@@ -64,6 +83,8 @@ export async function clearUserLocalData(): Promise<void> {
   await db.transaction(
     'rw',
     [
+      db.account_types,
+      db.transaction_types,
       db.accounts,
       db.categories,
       db.transactions,
@@ -75,6 +96,8 @@ export async function clearUserLocalData(): Promise<void> {
     ],
     async () => {
       await Promise.all([
+        db.account_types.clear(),
+        db.transaction_types.clear(),
         db.accounts.clear(),
         db.categories.clear(),
         db.transactions.clear(),

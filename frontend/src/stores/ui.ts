@@ -3,7 +3,12 @@ import { computed, ref, watch } from 'vue';
 import type { RecurringKind, TransactionType } from '@/types/models';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
-export type NavTab = 'home' | 'recurring' | 'analytics' | 'budgets' | 'accounts';
+export type NavTab = 'home' | 'recurring' | 'analytics' | 'budgets' | 'accounts' | 'settings';
+export type CustomizationTab =
+  | 'categories'
+  | 'account_types'
+  | 'transaction_types'
+  | 'budget_types';
 
 const THEME_STORAGE_KEY = 'pocketexpense_theme';
 
@@ -78,8 +83,10 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   const activeTab = ref<NavTab>('home');
+  const customizationTab = ref<CustomizationTab>('categories');
   const selectedAccountId = ref<string>('all');
   const isIpadSidebarOpen = ref<boolean>(false);
+  const isMobileSettingsSheetOpen = ref<boolean>(false);
 
   const isQuickTxModalOpen = ref<boolean>(false);
   const quickTxInitialType = ref<TransactionType>('expense');
@@ -94,6 +101,15 @@ export const useUiStore = defineStore('ui', () => {
   const recurringModalInitialKind = ref<RecurringKind>('subscription');
   const previewReceiptTxId = ref<string | null>(null);
   const isSecurityVaultModalOpen = ref<boolean>(false);
+
+  function openCustomization(tab?: CustomizationTab): void {
+    if (tab) {
+      customizationTab.value = tab;
+    }
+    activeTab.value = 'settings';
+    isIpadSidebarOpen.value = false;
+    isMobileSettingsSheetOpen.value = false;
+  }
 
   function openQuickTransaction(type: TransactionType = 'expense'): void {
     quickTxInitialType.value = type;
@@ -156,6 +172,7 @@ export const useUiStore = defineStore('ui', () => {
     previewReceiptTxId.value = null;
     isSecurityVaultModalOpen.value = false;
     isIpadSidebarOpen.value = false;
+    isMobileSettingsSheetOpen.value = false;
   }
 
   return {
@@ -164,8 +181,10 @@ export const useUiStore = defineStore('ui', () => {
     setThemeMode,
     cycleThemeMode,
     activeTab,
+    customizationTab,
     selectedAccountId,
     isIpadSidebarOpen,
+    isMobileSettingsSheetOpen,
     isQuickTxModalOpen,
     quickTxInitialType,
     isCommandPaletteOpen,
@@ -178,6 +197,7 @@ export const useUiStore = defineStore('ui', () => {
     recurringModalInitialKind,
     previewReceiptTxId,
     isSecurityVaultModalOpen,
+    openCustomization,
     openQuickTransaction,
     closeQuickTransaction,
     openBudgetModal,

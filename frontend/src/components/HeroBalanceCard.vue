@@ -12,6 +12,7 @@ import GlassSelect, { type GlassSelectOption } from '@/components/ui/GlassSelect
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
 import { formatCentsToEUR, formatHeroBalance } from '@/utils/currency';
+import { resolveCategoryIcon } from '@/utils/icons';
 
 const financeStore = useFinanceStore();
 const uiStore = useUiStore();
@@ -23,30 +24,34 @@ const heroParts = computed(() =>
 const monthlyDelta = computed(() => financeStore.currentMonthStats.netDeltaCents);
 const isPositiveDelta = computed(() => monthlyDelta.value >= 0);
 
-const totalActiveBalanceCents = computed(() => {
-  let total = 0;
-  for (const acc of financeStore.activeAccounts) {
-    total += financeStore.accountBalancesCents.get(acc.id) ?? 0;
-  }
-  return total;
-});
-
 const accountOptions = computed<GlassSelectOption[]>(() => [
   {
     value: 'all',
-    label: 'Tutti i conti',
-    badge: formatCentsToEUR(totalActiveBalanceCents.value),
+    label: 'Patrimonio netto',
+    badge: formatCentsToEUR(financeStore.totalNetWorthCents),
+    group: 'Riepilogo',
   },
-  ...financeStore.activeAccounts.map((acc) => ({
-    value: acc.id,
-    label: acc.name,
-    colorDot: acc.color || '#0066FF',
-    badge: formatCentsToEUR(financeStore.accountBalancesCents.get(acc.id) ?? 0),
-  })),
+  ...financeStore.activeAccounts.map((acc) => {
+    const accType = financeStore.resolveAccountType(acc);
+    return {
+      value: acc.id,
+      label: acc.name,
+      icon: resolveCategoryIcon(acc.icon || accType?.icon || 'landmark'),
+      colorDot: acc.color || accType?.color || '#0066FF',
+      badge: formatCentsToEUR(financeStore.accountBalancesCents.get(acc.id) ?? 0),
+      group: financeStore.isAccountIncludedInNetWorth(acc)
+        ? 'Nel patrimonio'
+        : 'Esclusi dal patrimonio',
+    };
+  }),
 ]);
 
 const selectedAccountLabel = computed(() => {
-  if (uiStore.selectedAccountId === 'all') return 'Tutti i conti';
+  if (uiStore.selectedAccountId === 'all') {
+    return financeStore.excludedNetWorthCents !== 0
+      ? `Esclusi: ${formatCentsToEUR(financeStore.excludedNetWorthCents)}`
+      : 'Patrimonio netto';
+  }
   return financeStore.accountById.get(uiStore.selectedAccountId)?.name ?? 'Conto';
 });
 </script>
@@ -60,10 +65,10 @@ const selectedAccountLabel = computed(() => {
         :options="accountOptions"
         variant="pill"
         aria-label="Seleziona conto"
-        :min-popover-width="240"
+        :min-popover-width="250"
       />
 
-      <span class="text-xs font-medium text-[var(--ink-muted)] truncate">
+      <span class="tabular-nums text-xs font-medium text-[var(--ink-muted)] truncate">
         {{ selectedAccountLabel }}
       </span>
     </div>

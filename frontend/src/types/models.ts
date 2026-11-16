@@ -1,17 +1,32 @@
-export type AccountType = 'checking' | 'cash' | 'card' | 'savings';
-export type CategoryType = 'expense' | 'income';
+export type AccountTypeCode =
+  | 'checking'
+  | 'cash'
+  | 'card'
+  | 'savings'
+  | 'investments'
+  | 'meal_vouchers'
+  | 'custom';
+
+export type AccountType = AccountTypeCode | (string & {});
+
+export type CategoryType = 'expense' | 'income' | 'both';
 export type TransactionType = 'expense' | 'income' | 'transfer';
-export type BudgetPeriod = 'monthly' | 'weekly';
+export type BudgetPeriod = 'weekly' | 'monthly' | 'quarterly' | 'yearly' | 'custom_range';
+export type BudgetScopeType = 'single_category' | 'multi_category' | 'expense_type';
 export type RecurringKind = 'subscription' | 'direct_debit' | 'recurring_income' | 'installment';
 export type RecurringRuleType = 'expense' | 'income';
 export type SupportedCurrency = 'EUR' | 'USD' | 'GBP' | 'CHF';
 export type RecurringFrequency = 'weekly' | 'monthly' | 'quarterly' | 'yearly';
+
 export type SyncCollectionName =
+  | 'account_types'
+  | 'transaction_types'
   | 'accounts'
   | 'categories'
   | 'transactions'
   | 'budgets'
   | 'recurring_rules';
+
 export type OutboxOperation = 'create' | 'update' | 'delete';
 export type OutboxStatus = 'pending' | 'syncing' | 'failed';
 
@@ -24,9 +39,33 @@ export interface BaseRecord {
   updated: string;
 }
 
+export interface CustomAccountType extends BaseRecord {
+  code: string;
+  name: string;
+  icon: string;
+  color: string;
+  include_in_net_worth: boolean;
+  sort_order: number;
+  archived: boolean;
+}
+
+export interface CustomTransactionType extends BaseRecord {
+  code: string;
+  name: string;
+  applies_to: CategoryType;
+  icon: string;
+  color: string;
+  sort_order: number;
+  archived: boolean;
+}
+
 export interface Account extends BaseRecord {
   name: string;
   type: AccountType;
+  account_type?: string;
+  icon?: string;
+  include_in_net_worth?: boolean;
+  sort_order?: number;
   /** Integer cents (e.g. 1250 = €12.50) */
   initial_balance: number;
   currency: string;
@@ -39,6 +78,9 @@ export interface Category extends BaseRecord {
   type: CategoryType;
   icon: string;
   color: string;
+  parent?: string;
+  sort_order?: number;
+  archived?: boolean;
 }
 
 export interface Transaction extends BaseRecord {
@@ -46,6 +88,8 @@ export interface Transaction extends BaseRecord {
   to_account: string;
   category: string;
   type: TransactionType;
+  expense_type?: string;
+  tags?: string[];
   /** Positive integer cents (e.g. 1250 = €12.50) */
   amount: number;
   date: string;
@@ -60,15 +104,28 @@ export interface Transaction extends BaseRecord {
 }
 
 export interface Budget extends BaseRecord {
+  name?: string;
+  icon?: string;
+  color?: string;
+  scope_type?: BudgetScopeType;
   category: string;
+  category_ids?: string[];
+  categories_json?: string;
+  expense_type?: string;
   /** Positive integer cents */
   amount_limit: number;
   period: BudgetPeriod;
+  start_date?: string;
+  end_date?: string;
+  rollover_unused?: boolean;
+  sort_order?: number;
+  archived?: boolean;
 }
 
 export interface RecurringRule extends BaseRecord {
   account: string;
   category: string;
+  expense_type?: string;
   name: string;
   kind: RecurringKind;
   type: RecurringRuleType;

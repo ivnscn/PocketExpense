@@ -13,6 +13,8 @@ import type {
   Account,
   Budget,
   Category,
+  CustomAccountType,
+  CustomTransactionType,
   OutboxEntry,
   RecurringFrequency,
   RecurringRule,
@@ -20,7 +22,7 @@ import type {
   Transaction,
 } from '@/types/models';
 import { computeConvertedAmountCents } from '@/utils/currency';
-import { generatePbId } from '@/utils/id';
+import { generateDeterministicPbId, generatePbId } from '@/utils/id';
 
 export type SyncState = 'idle' | 'syncing' | 'offline' | 'error';
 
@@ -36,6 +38,8 @@ export interface SyncStatusSnapshot {
 type SyncListener = (snapshot: SyncStatusSnapshot, dataChanged: boolean) => void;
 
 const SYNC_COLLECTIONS: readonly SyncCollectionName[] = [
+  'account_types',
+  'transaction_types',
   'accounts',
   'categories',
   'transactions',
@@ -44,6 +48,108 @@ const SYNC_COLLECTIONS: readonly SyncCollectionName[] = [
 ] as const;
 
 const MAX_RETRIES = 5;
+
+const DEFAULT_ACCOUNT_TYPES_SEED = [
+  {
+    code: 'checking',
+    name: 'Conto Corrente',
+    icon: 'landmark',
+    color: '#0066FF',
+    include_in_net_worth: true,
+    sort_order: 1,
+  },
+  {
+    code: 'card',
+    name: 'Carta di Debito/Credito',
+    icon: 'credit-card',
+    color: '#0284C7',
+    include_in_net_worth: true,
+    sort_order: 2,
+  },
+  {
+    code: 'cash',
+    name: 'Contanti',
+    icon: 'wallet',
+    color: '#0D9488',
+    include_in_net_worth: true,
+    sort_order: 3,
+  },
+  {
+    code: 'savings',
+    name: 'Risparmio / Salvadanaio',
+    icon: 'piggy-bank',
+    color: '#059669',
+    include_in_net_worth: true,
+    sort_order: 4,
+  },
+  {
+    code: 'investments',
+    name: 'Investimenti / Liquidità',
+    icon: 'trending-up',
+    color: '#D97706',
+    include_in_net_worth: true,
+    sort_order: 5,
+  },
+  {
+    code: 'meal_vouchers',
+    name: 'Buoni Pasto',
+    icon: 'utensils',
+    color: '#EA580C',
+    include_in_net_worth: false,
+    sort_order: 6,
+  },
+] as const;
+
+const DEFAULT_TRANSACTION_TYPES_SEED = [
+  {
+    code: 'fixed',
+    name: 'Spesa Fissa',
+    applies_to: 'expense' as const,
+    icon: 'lock',
+    color: '#0066FF',
+    sort_order: 1,
+  },
+  {
+    code: 'variable',
+    name: 'Spesa Variabile',
+    applies_to: 'expense' as const,
+    icon: 'sliders-horizontal',
+    color: '#0284C7',
+    sort_order: 2,
+  },
+  {
+    code: 'need',
+    name: 'Necessità',
+    applies_to: 'expense' as const,
+    icon: 'shield-check',
+    color: '#0D9488',
+    sort_order: 3,
+  },
+  {
+    code: 'want',
+    name: 'Svago / Desideri',
+    applies_to: 'expense' as const,
+    icon: 'sparkles',
+    color: '#D97706',
+    sort_order: 4,
+  },
+  {
+    code: 'reimbursable',
+    name: 'Rimborsabile',
+    applies_to: 'both' as const,
+    icon: 'receipt',
+    color: '#EA580C',
+    sort_order: 5,
+  },
+  {
+    code: 'work',
+    name: 'Lavoro / P.IVA',
+    applies_to: 'both' as const,
+    icon: 'briefcase',
+    color: '#475569',
+    sort_order: 6,
+  },
+] as const;
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -230,6 +336,12 @@ class SyncEngine {
     record: Record<string, unknown>,
   ): Promise<void> {
     switch (collection) {
+      case 'account_types':
+        await db.account_types.put(record as unknown as CustomAccountType);
+        break;
+      case 'transaction_types':
+        await db.transaction_types.put(record as unknown as CustomTransactionType);
+        break;
       case 'accounts':
         await db.accounts.put(record as unknown as Account);
         break;
@@ -250,6 +362,12 @@ class SyncEngine {
 
   private async deleteLocalRecord(collection: SyncCollectionName, id: string): Promise<void> {
     switch (collection) {
+      case 'account_types':
+        await db.account_types.delete(id);
+        break;
+      case 'transaction_types':
+        await db.transaction_types.delete(id);
+        break;
       case 'accounts':
         await db.accounts.delete(id);
         break;
@@ -273,6 +391,10 @@ class SyncEngine {
     id: string,
   ): Promise<{ updated: string; deleted_at?: string } | undefined> {
     switch (collection) {
+      case 'account_types':
+        return db.account_types.get(id);
+      case 'transaction_types':
+        return db.transaction_types.get(id);
       case 'accounts':
         return db.accounts.get(id);
       case 'categories':
@@ -284,6 +406,118 @@ class SyncEngine {
       case 'recurring_rules':
         return db.recurring_rules.get(id);
     }
+  }
+
+  async ensureDefaultTaxonomyIfEmpty(): Promise<boolean> {
+    const uid = pb.authStore.record?.id;
+    if (!uid) return false;
+
+    const nowIso = new Date().toISOString();
+    let changed = false;
+
+    const existingAccountTypes = await db.account_types.where('user').equals(uid).toArray();
+    if (existingAccountTypes.length === 0) {
+      const seededTypesByCode = new Map<string, CustomAccountType>();
+      for (const seed of DEFAULT_ACCOUNT_TYPES_SEED) {
+        const id = await generateDeterministicPbId(`acct_type:${uid}:${seed.code}`);
+        const rec: CustomAccountType = {
+          id,
+          user: uid,
+          code: seed.code,
+          name: seed.name,
+          icon: seed.icon,
+          color: seed.color,
+          include_in_net_worth: seed.include_in_net_worth,
+          sort_order: seed.sort_order,
+          archived: false,
+          created: nowIso,
+          updated: nowIso,
+        };
+        await db.account_types.put(rec);
+        await db.outbox.add({
+          id,
+          collection: 'account_types',
+          operation: 'create',
+          payload: {
+            id: rec.id,
+            user: rec.user,
+            code: rec.code,
+            name: rec.name,
+            icon: rec.icon,
+            color: rec.color,
+            include_in_net_worth: rec.include_in_net_worth,
+            sort_order: rec.sort_order,
+            archived: rec.archived,
+          },
+          status: 'pending',
+          retryCount: 0,
+          createdAt: Date.now(),
+        });
+        seededTypesByCode.set(seed.code, rec);
+      }
+
+      const userAccounts = await db.accounts.where('user').equals(uid).toArray();
+      for (const acc of userAccounts) {
+        if (!acc.account_type) {
+          const matched = seededTypesByCode.get(acc.type) ?? seededTypesByCode.get('checking');
+          if (matched) {
+            await db.accounts.put({
+              ...acc,
+              account_type: matched.id,
+              include_in_net_worth: matched.include_in_net_worth,
+              icon: acc.icon || matched.icon,
+            });
+          }
+        }
+      }
+      changed = true;
+    }
+
+    const existingTxTypes = await db.transaction_types.where('user').equals(uid).toArray();
+    if (existingTxTypes.length === 0) {
+      for (const seed of DEFAULT_TRANSACTION_TYPES_SEED) {
+        const id = await generateDeterministicPbId(`tx_type:${uid}:${seed.code}`);
+        const rec: CustomTransactionType = {
+          id,
+          user: uid,
+          code: seed.code,
+          name: seed.name,
+          applies_to: seed.applies_to,
+          icon: seed.icon,
+          color: seed.color,
+          sort_order: seed.sort_order,
+          archived: false,
+          created: nowIso,
+          updated: nowIso,
+        };
+        await db.transaction_types.put(rec);
+        await db.outbox.add({
+          id,
+          collection: 'transaction_types',
+          operation: 'create',
+          payload: {
+            id: rec.id,
+            user: rec.user,
+            code: rec.code,
+            name: rec.name,
+            applies_to: rec.applies_to,
+            icon: rec.icon,
+            color: rec.color,
+            sort_order: rec.sort_order,
+            archived: rec.archived,
+          },
+          status: 'pending',
+          retryCount: 0,
+          createdAt: Date.now(),
+        });
+      }
+      changed = true;
+    }
+
+    if (changed) {
+      await this.emitStatus(true);
+    }
+    return changed;
   }
 
   async flushOutbox(): Promise<void> {
@@ -506,10 +740,19 @@ class SyncEngine {
           ? pb.filter('updated >= {:cursor}', { cursor: cursorMeta.value })
           : undefined;
 
-        const records = await pb.collection(col).getFullList({
-          filter,
-          sort: 'updated',
-        });
+        let records: Array<Record<string, unknown>> = [];
+        try {
+          records = await pb.collection(col).getFullList({
+            filter,
+            sort: 'updated',
+          });
+        } catch (err) {
+          if (err instanceof ClientResponseError && err.status === 404) {
+            // Collection might not exist on older server until migration runs
+            continue;
+          }
+          throw err;
+        }
 
         const pendingIds = new Set(
           pendingOutbox.filter((e) => e.collection === col).map((e) => e.id),
@@ -518,12 +761,13 @@ class SyncEngine {
         let maxUpdated = cursorMeta?.value ?? '';
 
         for (const rec of records) {
+          const recId = String(rec.id ?? '');
           let remoteUpdated = String(rec.updated ?? '');
           if (remoteUpdated > maxUpdated) {
             maxUpdated = remoteUpdated;
           }
 
-          if (pendingIds.has(rec.id)) {
+          if (pendingIds.has(recId)) {
             // Never overwrite local pending outbox mutation
             continue;
           }
@@ -538,7 +782,7 @@ class SyncEngine {
                 decrypted,
                 vaultKey,
               );
-              const upgraded = await pb.collection(col).update(rec.id, upgradePatch);
+              const upgraded = await pb.collection(col).update(recId, upgradePatch);
               const upgradedUpdated = String(upgraded.updated ?? '');
               if (upgradedUpdated > maxUpdated) {
                 maxUpdated = upgradedUpdated;
@@ -550,7 +794,7 @@ class SyncEngine {
             }
           }
 
-          const local = await this.getLocalRecord(col, rec.id);
+          const local = await this.getLocalRecord(col, recId);
           const remoteDeletedAt =
             typeof decrypted.deleted_at === 'string' ? decrypted.deleted_at : '';
 
@@ -578,6 +822,9 @@ class SyncEngine {
           await db.meta.put({ key: cursorKey, value: maxUpdated });
         }
       }
+
+      const seeded = await this.ensureDefaultTaxonomyIfEmpty();
+      if (seeded) changed = true;
 
       this.lastSyncedAt = new Date().toISOString();
       this.lastError = null;
@@ -665,6 +912,8 @@ class SyncEngine {
             to_account: '',
             category: rule.category,
             type: rule.type,
+            expense_type: rule.expense_type || '',
+            tags: [],
             amount: accountAmountCents,
             date: txDateIso,
             note: composedNote.slice(0, 240),
@@ -690,6 +939,8 @@ class SyncEngine {
               to_account: txRecord.to_account,
               category: txRecord.category,
               type: txRecord.type,
+              expense_type: txRecord.expense_type ?? '',
+              tags: txRecord.tags ?? [],
               amount: txRecord.amount,
               date: txRecord.date,
               note: txRecord.note,

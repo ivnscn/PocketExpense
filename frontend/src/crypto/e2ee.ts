@@ -6,6 +6,16 @@ export const E2EE_CIPHER_PREFIX = 'enc:v1:';
 const RECEIPT_MAGIC = 'PKE2EE01';
 const VERIFIER_PAYLOAD = '{"v":1,"vault":"pocketexpense"}';
 
+const ACCOUNT_SELECT_VALUES = new Set([
+  'checking',
+  'cash',
+  'card',
+  'savings',
+  'investments',
+  'meal_vouchers',
+  'custom',
+]);
+
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
@@ -57,6 +67,31 @@ function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
     out[i] = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16);
   }
   return out;
+}
+
+function parseStringArrayField(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((item) => String(item ?? '').trim()).filter(Boolean);
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return parsed.map((item) => String(item ?? '').trim()).filter(Boolean);
+        }
+      } catch {
+        // Fallback below
+      }
+    }
+    return trimmed
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return [];
 }
 
 export function isEncryptedString(value: unknown): value is string {
@@ -264,15 +299,73 @@ export async function encryptRecordPayload(
   const out: Record<string, unknown> = { ...payload };
 
   switch (collection) {
+    case 'account_types': {
+      const hasSensitive = 'name' in out;
+      if (!hasSensitive) return out;
+      const name = String(out.name ?? '');
+      const code = String(out.code ?? '');
+      const icon = String(out.icon ?? 'landmark');
+      const color = String(out.color ?? '#0066FF');
+      const includeInNetWorth = out.include_in_net_worth !== false;
+
+      out.encrypted_payload = await encryptString(
+        JSON.stringify({
+          name,
+          code,
+          icon,
+          color,
+          include_in_net_worth: includeInNetWorth,
+        }),
+        key,
+      );
+      out.name = await encryptString(name || 'Tipo Conto', key);
+      return out;
+    }
+
+    case 'transaction_types': {
+      const hasSensitive = 'name' in out;
+      if (!hasSensitive) return out;
+      const name = String(out.name ?? '');
+      const code = String(out.code ?? '');
+      const appliesTo = String(out.applies_to ?? 'expense');
+      const icon = String(out.icon ?? 'tag');
+      const color = String(out.color ?? '#0066FF');
+
+      out.encrypted_payload = await encryptString(
+        JSON.stringify({
+          name,
+          code,
+          applies_to: appliesTo,
+          icon,
+          color,
+        }),
+        key,
+      );
+      out.name = await encryptString(name || 'Tipo Spesa', key);
+      return out;
+    }
+
     case 'accounts': {
+      if ('type' in out) {
+        const rawType = String(out.type ?? 'checking');
+        out.type = ACCOUNT_SELECT_VALUES.has(rawType) ? rawType : 'custom';
+      }
       const hasSensitive = 'name' in out || 'initial_balance' in out;
       if (!hasSensitive) return out;
       const name = String(out.name ?? '');
       const initialBalance = Math.trunc(Number(out.initial_balance ?? 0));
+      const accountType = String(out.account_type ?? '');
+      const icon = String(out.icon ?? '');
+      const includeInNetWorth =
+        typeof out.include_in_net_worth === 'boolean' ? out.include_in_net_worth : true;
+
       out.encrypted_payload = await encryptString(
         JSON.stringify({
           name,
           initial_balance: initialBalance,
+          account_type: accountType,
+          icon,
+          include_in_net_worth: includeInNetWorth,
         }),
         key,
       );
@@ -285,9 +378,11 @@ export async function encryptRecordPayload(
       const hasSensitive = 'name' in out;
       if (!hasSensitive) return out;
       const name = String(out.name ?? '');
+      const parent = String(out.parent ?? '');
       out.encrypted_payload = await encryptString(
         JSON.stringify({
           name,
+          parent,
         }),
         key,
       );
@@ -300,13 +395,17 @@ export async function encryptRecordPayload(
         'amount' in out ||
         'note' in out ||
         'foreign_amount_cents' in out ||
-        'foreign_currency' in out;
+        'foreign_currency' in out ||
+        'expense_type' in out ||
+        'tags' in out;
       if (!hasSensitive) return out;
 
       const amount = Math.trunc(Number(out.amount ?? 0));
       const note = String(out.note ?? '');
       const foreignAmount = Math.trunc(Number(out.foreign_amount_cents ?? 0));
       const foreignCurrency = String(out.foreign_currency ?? '');
+      const expenseType = String(out.expense_type ?? '');
+      const tags = parseStringArrayField(out.tags);
 
       out.encrypted_payload = await encryptString(
         JSON.stringify({
@@ -314,6 +413,8 @@ export async function encryptRecordPayload(
           note,
           foreign_amount_cents: foreignAmount,
           foreign_currency: foreignCurrency,
+          expense_type: expenseType,
+          tags,
         }),
         key,
       );
@@ -321,20 +422,48 @@ export async function encryptRecordPayload(
       out.note = await encryptString(note, key);
       out.foreign_amount_cents = 0;
       out.foreign_currency = '';
+      out.tags = '';
       return out;
     }
 
     case 'budgets': {
-      const hasSensitive = 'amount_limit' in out;
+      const hasSensitive =
+        'amount_limit' in out ||
+        'name' in out ||
+        'category_ids' in out ||
+        'categories_json' in out;
       if (!hasSensitive) return out;
+
+      const name = String(out.name ?? '');
       const amountLimit = Math.trunc(Number(out.amount_limit ?? 0));
+      const scopeType = String(out.scope_type ?? 'single_category');
+      const categoryIds = parseStringArrayField(out.category_ids ?? out.categories_json);
+      const expenseType = String(out.expense_type ?? '');
+      const startDate = String(out.start_date ?? '');
+      const endDate = String(out.end_date ?? '');
+      const rolloverUnused = Boolean(out.rollover_unused);
+      const icon = String(out.icon ?? '');
+      const color = String(out.color ?? '');
+
       out.encrypted_payload = await encryptString(
         JSON.stringify({
+          name,
           amount_limit: amountLimit,
+          scope_type: scopeType,
+          category_ids: categoryIds,
+          expense_type: expenseType,
+          start_date: startDate,
+          end_date: endDate,
+          rollover_unused: rolloverUnused,
+          icon,
+          color,
         }),
         key,
       );
+      out.name = name ? await encryptString(name, key) : '';
       out.amount_limit = 0;
+      out.categories_json = '[]';
+      delete out.category_ids;
       return out;
     }
 
@@ -344,12 +473,14 @@ export async function encryptRecordPayload(
       const name = String(out.name ?? '');
       const originalAmount = Math.trunc(Number(out.original_amount ?? 0));
       const note = String(out.note ?? '');
+      const expenseType = String(out.expense_type ?? '');
 
       out.encrypted_payload = await encryptString(
         JSON.stringify({
           name,
           original_amount: originalAmount,
           note,
+          expense_type: expenseType,
         }),
         key,
       );
@@ -367,12 +498,41 @@ export async function buildServerEncryptionUpgradePayload(
   key: CryptoKey,
 ): Promise<Record<string, unknown>> {
   switch (collection) {
+    case 'account_types':
+      return encryptRecordPayload(
+        collection,
+        {
+          name: decrypted.name ?? '',
+          code: decrypted.code ?? '',
+          icon: decrypted.icon ?? 'landmark',
+          color: decrypted.color ?? '#0066FF',
+          include_in_net_worth: decrypted.include_in_net_worth ?? true,
+        },
+        'update',
+        key,
+      );
+    case 'transaction_types':
+      return encryptRecordPayload(
+        collection,
+        {
+          name: decrypted.name ?? '',
+          code: decrypted.code ?? '',
+          applies_to: decrypted.applies_to ?? 'expense',
+          icon: decrypted.icon ?? 'tag',
+          color: decrypted.color ?? '#0066FF',
+        },
+        'update',
+        key,
+      );
     case 'accounts':
       return encryptRecordPayload(
         collection,
         {
           name: decrypted.name ?? '',
           initial_balance: decrypted.initial_balance ?? 0,
+          account_type: decrypted.account_type ?? '',
+          icon: decrypted.icon ?? '',
+          include_in_net_worth: decrypted.include_in_net_worth ?? true,
         },
         'update',
         key,
@@ -382,6 +542,7 @@ export async function buildServerEncryptionUpgradePayload(
         collection,
         {
           name: decrypted.name ?? '',
+          parent: decrypted.parent ?? '',
         },
         'update',
         key,
@@ -394,6 +555,8 @@ export async function buildServerEncryptionUpgradePayload(
           note: decrypted.note ?? '',
           foreign_amount_cents: decrypted.foreign_amount_cents ?? 0,
           foreign_currency: decrypted.foreign_currency ?? '',
+          expense_type: decrypted.expense_type ?? '',
+          tags: decrypted.tags ?? [],
         },
         'update',
         key,
@@ -402,7 +565,16 @@ export async function buildServerEncryptionUpgradePayload(
       return encryptRecordPayload(
         collection,
         {
+          name: decrypted.name ?? '',
           amount_limit: decrypted.amount_limit ?? 0,
+          scope_type: decrypted.scope_type ?? 'single_category',
+          category_ids: decrypted.category_ids ?? [],
+          expense_type: decrypted.expense_type ?? '',
+          start_date: decrypted.start_date ?? '',
+          end_date: decrypted.end_date ?? '',
+          rollover_unused: decrypted.rollover_unused ?? false,
+          icon: decrypted.icon ?? '',
+          color: decrypted.color ?? '',
         },
         'update',
         key,
@@ -414,6 +586,7 @@ export async function buildServerEncryptionUpgradePayload(
           name: decrypted.name ?? '',
           original_amount: decrypted.original_amount ?? 0,
           note: decrypted.note ?? '',
+          expense_type: decrypted.expense_type ?? '',
         },
         'update',
         key,
@@ -431,6 +604,16 @@ export async function decryptRecordFromServer(
 }> {
   const out: Record<string, unknown> = { ...raw };
   const encPayload = typeof out.encrypted_payload === 'string' ? out.encrypted_payload.trim() : '';
+
+  if (collection === 'transactions') {
+    out.tags = parseStringArrayField(out.tags);
+  }
+  if (collection === 'budgets') {
+    out.category_ids = parseStringArrayField(out.category_ids ?? out.categories_json);
+    if (out.category && Array.isArray(out.category_ids) && out.category_ids.length === 0) {
+      out.category_ids = [String(out.category)];
+    }
+  }
 
   if (!encPayload || !isEncryptedString(encPayload)) {
     // Legacy or server-seeded record: decrypt any individually encrypted fields if present,
@@ -461,14 +644,40 @@ export async function decryptRecordFromServer(
     const parsed = JSON.parse(jsonStr) as Record<string, unknown>;
 
     switch (collection) {
+      case 'account_types':
+        out.name = typeof parsed.name === 'string' ? parsed.name : String(out.name ?? '');
+        if (typeof parsed.code === 'string') out.code = parsed.code;
+        if (typeof parsed.icon === 'string' && parsed.icon) out.icon = parsed.icon;
+        if (typeof parsed.color === 'string' && parsed.color) out.color = parsed.color;
+        if (typeof parsed.include_in_net_worth === 'boolean') {
+          out.include_in_net_worth = parsed.include_in_net_worth;
+        }
+        break;
+      case 'transaction_types':
+        out.name = typeof parsed.name === 'string' ? parsed.name : String(out.name ?? '');
+        if (typeof parsed.code === 'string') out.code = parsed.code;
+        if (typeof parsed.applies_to === 'string' && parsed.applies_to) {
+          out.applies_to = parsed.applies_to;
+        }
+        if (typeof parsed.icon === 'string' && parsed.icon) out.icon = parsed.icon;
+        if (typeof parsed.color === 'string' && parsed.color) out.color = parsed.color;
+        break;
       case 'accounts':
         out.name = typeof parsed.name === 'string' ? parsed.name : String(out.name ?? '');
         out.initial_balance = Math.trunc(
           Number(parsed.initial_balance ?? out.initial_balance ?? 0),
         );
+        if (typeof parsed.account_type === 'string' && parsed.account_type) {
+          out.account_type = parsed.account_type;
+        }
+        if (typeof parsed.icon === 'string' && parsed.icon) out.icon = parsed.icon;
+        if (typeof parsed.include_in_net_worth === 'boolean') {
+          out.include_in_net_worth = parsed.include_in_net_worth;
+        }
         break;
       case 'categories':
         out.name = typeof parsed.name === 'string' ? parsed.name : String(out.name ?? '');
+        if (typeof parsed.parent === 'string') out.parent = parsed.parent;
         break;
       case 'transactions':
         out.amount = Math.trunc(Number(parsed.amount ?? out.amount ?? 0));
@@ -480,9 +689,37 @@ export async function decryptRecordFromServer(
           typeof parsed.foreign_currency === 'string'
             ? parsed.foreign_currency
             : String(out.foreign_currency ?? '');
+        if (typeof parsed.expense_type === 'string' && parsed.expense_type) {
+          out.expense_type = parsed.expense_type;
+        }
+        out.tags = parseStringArrayField(parsed.tags ?? out.tags);
         break;
       case 'budgets':
+        out.name = typeof parsed.name === 'string' ? parsed.name : '';
         out.amount_limit = Math.trunc(Number(parsed.amount_limit ?? out.amount_limit ?? 0));
+        if (typeof parsed.scope_type === 'string' && parsed.scope_type) {
+          out.scope_type = parsed.scope_type;
+        }
+        {
+          const parsedCatIds = parseStringArrayField(parsed.category_ids ?? out.categories_json);
+          if (parsedCatIds.length > 0) {
+            out.category_ids = parsedCatIds;
+          } else if (out.category) {
+            out.category_ids = [String(out.category)];
+          } else {
+            out.category_ids = [];
+          }
+        }
+        if (typeof parsed.expense_type === 'string') {
+          out.expense_type = parsed.expense_type;
+        }
+        if (typeof parsed.start_date === 'string') out.start_date = parsed.start_date;
+        if (typeof parsed.end_date === 'string') out.end_date = parsed.end_date;
+        if (typeof parsed.rollover_unused === 'boolean') {
+          out.rollover_unused = parsed.rollover_unused;
+        }
+        if (typeof parsed.icon === 'string') out.icon = parsed.icon;
+        if (typeof parsed.color === 'string') out.color = parsed.color;
         break;
       case 'recurring_rules':
         out.name = typeof parsed.name === 'string' ? parsed.name : String(out.name ?? '');
@@ -490,6 +727,9 @@ export async function decryptRecordFromServer(
           Number(parsed.original_amount ?? out.original_amount ?? 0),
         );
         out.note = typeof parsed.note === 'string' ? parsed.note : '';
+        if (typeof parsed.expense_type === 'string') {
+          out.expense_type = parsed.expense_type;
+        }
         break;
     }
 

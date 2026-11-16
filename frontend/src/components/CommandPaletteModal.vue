@@ -9,6 +9,7 @@ import {
   Repeat,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sun,
   Target,
   X,
@@ -93,6 +94,11 @@ function triggerToggleTheme(): void {
 function triggerSecurityVault(): void {
   uiStore.isCommandPaletteOpen = false;
   uiStore.openSecurityVaultModal();
+}
+
+function triggerCustomization(): void {
+  uiStore.isCommandPaletteOpen = false;
+  uiStore.openCustomization('categories');
 }
 
 function selectTransaction(tx: Transaction): void {
@@ -197,6 +203,14 @@ function selectTransaction(tx: Transaction): void {
               >
                 <ShieldCheck class="h-3.5 w-3.5 text-[#0D9488]" />
                 Sicurezza E2EE
+              </button>
+              <button
+                type="button"
+                class="tactile-btn h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-semibold text-[var(--ink-primary)] flex items-center justify-center gap-1.5"
+                @click="triggerCustomization()"
+              >
+                <SlidersHorizontal class="h-3.5 w-3.5 text-[#0066FF]" />
+                Personalizza
               </button>
             </div>
           </div>

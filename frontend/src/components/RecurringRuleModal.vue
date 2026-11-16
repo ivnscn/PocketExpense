@@ -38,6 +38,7 @@ const currency = ref<SupportedCurrency>('EUR');
 const exchangeRateInput = ref('0,9250');
 const accountId = ref('');
 const categoryId = ref('');
+const expenseTypeId = ref('');
 const frequency = ref<RecurringFrequency>('monthly');
 const billingDay = ref<number>(1);
 const nextRunDateYmd = ref('');
@@ -58,7 +59,15 @@ const derivedType = computed<RecurringRuleType>(() =>
 );
 
 const availableCategories = computed(() =>
-  financeStore.categories.filter((c) => c.type === derivedType.value),
+  financeStore.activeCategories.filter(
+    (c) => c.type === derivedType.value || c.type === 'both',
+  ),
+);
+
+const availableExpenseTypes = computed(() =>
+  financeStore.activeTransactionTypes.filter(
+    (t) => t.applies_to === derivedType.value || t.applies_to === 'both',
+  ),
 );
 
 const currencyOptions: ReadonlyArray<GlassSelectOption<SupportedCurrency>> = [
@@ -76,12 +85,16 @@ const frequencyOptions: ReadonlyArray<GlassSelectOption<RecurringFrequency>> = [
 ];
 
 const accountOptions = computed<GlassSelectOption[]>(() =>
-  financeStore.activeAccounts.map((acc) => ({
-    value: acc.id,
-    label: acc.name,
-    colorDot: acc.color || '#0066FF',
-    badge: (acc.currency || 'EUR').toUpperCase(),
-  })),
+  financeStore.activeAccounts.map((acc) => {
+    const accType = financeStore.resolveAccountType(acc);
+    return {
+      value: acc.id,
+      label: acc.name,
+      icon: resolveCategoryIcon(acc.icon || accType?.icon || 'landmark'),
+      colorDot: acc.color || accType?.color || '#0066FF',
+      badge: (acc.currency || 'EUR').toUpperCase(),
+    };
+  }),
 );
 
 const categoryOptions = computed<GlassSelectOption[]>(() =>
@@ -90,8 +103,19 @@ const categoryOptions = computed<GlassSelectOption[]>(() =>
     label: cat.name,
     icon: resolveCategoryIcon(cat.icon),
     colorDot: cat.color || '#0066FF',
+    group: cat.type === 'both' ? 'Entrate & Uscite' : undefined,
   })),
 );
+
+const expenseTypeOptions = computed<GlassSelectOption[]>(() => [
+  { value: '', label: 'Nessuna classificazione' },
+  ...availableExpenseTypes.value.map((t) => ({
+    value: t.id,
+    label: t.name,
+    icon: resolveCategoryIcon(t.icon),
+    colorDot: t.color || '#0066FF',
+  })),
+]);
 
 const selectedAccountCurrency = computed<string>(
   () => (financeStore.accountById.get(accountId.value)?.currency || 'EUR').toUpperCase(),
@@ -147,6 +171,7 @@ watch(
       );
       accountId.value = r.account;
       categoryId.value = r.category;
+      expenseTypeId.value = r.expense_type || '';
       frequency.value = r.frequency;
       billingDay.value = r.billing_day || 1;
       nextRunDateYmd.value = r.next_run_date.slice(0, 10);
@@ -166,6 +191,7 @@ watch(
           ? uiStore.selectedAccountId
           : financeStore.activeAccounts[0]?.id ?? '';
       categoryId.value = availableCategories.value[0]?.id ?? '';
+      expenseTypeId.value = '';
       frequency.value = 'monthly';
       billingDay.value = todayDay;
       nextRunDateYmd.value = today;
@@ -180,6 +206,10 @@ watch(kind, () => {
   const match = availableCategories.value.find((c) => c.id === categoryId.value);
   if (!match) {
     categoryId.value = availableCategories.value[0]?.id ?? '';
+  }
+  const typeMatch = availableExpenseTypes.value.find((t) => t.id === expenseTypeId.value);
+  if (!typeMatch) {
+    expenseTypeId.value = '';
   }
 });
 
@@ -245,6 +275,7 @@ async function submitForm(): Promise<void> {
     const payload = {
       account: accountId.value,
       category: categoryId.value,
+      expenseType: expenseTypeId.value,
       name: name.value,
       kind: kind.value,
       type: derivedType.value,
@@ -402,7 +433,7 @@ async function handleDeleteRule(): Promise<void> {
               v-model="accountId"
               :options="accountOptions"
               aria-label="Conto"
-              :min-popover-width="210"
+              :min-popover-width="220"
             />
           </div>
           <div>
@@ -411,9 +442,22 @@ async function handleDeleteRule(): Promise<void> {
               v-model="categoryId"
               :options="categoryOptions"
               aria-label="Categoria"
-              :min-popover-width="210"
+              :min-popover-width="220"
             />
           </div>
+        </div>
+
+        <!-- Expense Type Classification -->
+        <div v-if="availableExpenseTypes.length > 0">
+          <label class="block text-xs font-semibold text-[var(--ink-muted)] mb-1">
+            Tipo / Classificazione (opzionale)
+          </label>
+          <GlassSelect
+            v-model="expenseTypeId"
+            :options="expenseTypeOptions"
+            aria-label="Tipo di spesa"
+            :min-popover-width="220"
+          />
         </div>
 
         <!-- Frequency, Billing Day & Next Date -->

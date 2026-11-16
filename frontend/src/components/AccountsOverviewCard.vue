@@ -1,34 +1,25 @@
 <script setup lang="ts">
-import { computed } from 'vue';
 import {
   Archive,
   ArchiveRestore,
   ArrowLeftRight,
-  CreditCard,
-  Landmark,
   Pencil,
-  PiggyBank,
   Plus,
-  Wallet,
 } from 'lucide-vue-next';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
-import type { AccountType } from '@/types/models';
+import type { Account } from '@/types/models';
 import { formatCentsToEUR } from '@/utils/currency';
+import { resolveCategoryIcon } from '@/utils/icons';
 
 const financeStore = useFinanceStore();
 const uiStore = useUiStore();
 
-const totalNetWorthCents = computed(() => {
-  let sum = 0;
-  for (const acc of financeStore.activeAccounts) {
-    sum += financeStore.accountBalancesCents.get(acc.id) ?? 0;
-  }
-  return sum;
-});
+function accountTypeLabel(acc: Account): string {
+  const customType = financeStore.resolveAccountType(acc);
+  if (customType) return customType.name;
 
-function accountTypeLabel(type: AccountType): string {
-  switch (type) {
+  switch (acc.type) {
     case 'checking':
       return 'Conto corrente';
     case 'card':
@@ -37,21 +28,18 @@ function accountTypeLabel(type: AccountType): string {
       return 'Contanti';
     case 'savings':
       return 'Risparmi';
+    case 'investments':
+      return 'Investimenti';
+    case 'meal_vouchers':
+      return 'Buoni pasto';
+    default:
+      return 'Conto';
   }
 }
 
-function accountIcon(type: AccountType) {
-  switch (type) {
-    case 'card':
-      return CreditCard;
-    case 'savings':
-      return PiggyBank;
-    case 'cash':
-      return Wallet;
-    case 'checking':
-    default:
-      return Landmark;
-  }
+function accountIcon(acc: Account) {
+  const customType = financeStore.resolveAccountType(acc);
+  return resolveCategoryIcon(acc.icon || customType?.icon || 'landmark');
 }
 
 function startTransferFromAccount(accountId: string): void {
@@ -66,10 +54,16 @@ function startTransferFromAccount(accountId: string): void {
       <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
         <div>
           <div class="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-            Patrimonio totale
+            Patrimonio netto
           </div>
           <div class="tabular-nums text-2xl font-bold tracking-tight text-[var(--ink-primary)] mt-0.5">
-            {{ formatCentsToEUR(totalNetWorthCents) }}
+            {{ formatCentsToEUR(financeStore.totalNetWorthCents) }}
+          </div>
+          <div
+            v-if="financeStore.excludedNetWorthCents !== 0"
+            class="tabular-nums text-xs text-[var(--ink-muted)] mt-0.5"
+          >
+            + {{ formatCentsToEUR(financeStore.excludedNetWorthCents) }} in conti esclusi
           </div>
         </div>
 
@@ -121,14 +115,20 @@ function startTransferFromAccount(accountId: string): void {
                   color: acc.color || '#0066FF',
                 }"
               >
-                <component :is="accountIcon(acc.type)" class="h-4.5 w-4.5" />
+                <component :is="accountIcon(acc)" class="h-4.5 w-4.5" />
               </span>
               <div class="min-w-0">
                 <div class="text-sm font-semibold text-[var(--ink-primary)] truncate">
                   {{ acc.name }}
                 </div>
-                <div class="text-[11px] font-medium text-[var(--ink-muted)]">
-                  {{ accountTypeLabel(acc.type) }}
+                <div class="flex items-center flex-wrap gap-1.5 text-[11px] font-medium text-[var(--ink-muted)]">
+                  <span>{{ accountTypeLabel(acc) }}</span>
+                  <span
+                    v-if="!financeStore.isAccountIncludedInNetWorth(acc)"
+                    class="px-1.5 py-0.5 rounded bg-[#D97706]/12 text-[#D97706] text-[10px] font-semibold"
+                  >
+                    Escluso
+                  </span>
                 </div>
               </div>
             </button>
@@ -194,7 +194,7 @@ function startTransferFromAccount(accountId: string): void {
             <span
               class="h-9 w-9 rounded-xl flex items-center justify-center shrink-0 bg-[var(--surface-subtle)] text-[var(--ink-muted)]"
             >
-              <component :is="accountIcon(acc.type)" class="h-4 w-4" />
+              <component :is="accountIcon(acc)" class="h-4 w-4" />
             </span>
             <div class="min-w-0">
               <div class="text-sm font-medium text-[var(--ink-primary)] truncate">

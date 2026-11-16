@@ -21,7 +21,7 @@ const totalsSummary = computed(() => {
   let allocatedCents = 0;
   let spentCents = 0;
   for (const item of financeStore.budgetProgressList) {
-    allocatedCents += item.budget.amount_limit;
+    allocatedCents += item.effectiveLimitCents;
     spentCents += item.spentCents;
   }
   const remainingCents = Math.max(0, allocatedCents - spentCents);
@@ -107,21 +107,39 @@ const totalsSummary = computed(() => {
             <span
               class="h-8 w-8 rounded-xl flex items-center justify-center shrink-0"
               :style="{
-                backgroundColor: `${item.category?.color || '#0066FF'}1A`,
-                color: item.category?.color || '#0066FF',
+                backgroundColor: `${item.displayColor}1A`,
+                color: item.displayColor,
               }"
             >
               <component
-                :is="resolveCategoryIcon(item.category?.icon)"
+                :is="resolveCategoryIcon(item.displayIcon)"
                 class="h-4 w-4"
               />
             </span>
             <div class="min-w-0">
               <div class="text-sm font-medium text-[var(--ink-primary)] truncate">
-                {{ item.category?.name || 'Categoria' }}
+                {{ item.displayName }}
               </div>
-              <div class="text-[11px] font-medium text-[var(--ink-muted)]">
-                {{ item.budget.period === 'monthly' ? 'Mensile' : 'Settimanale' }}
+              <div class="flex items-center flex-wrap gap-1.5 text-[11px] font-medium text-[var(--ink-muted)]">
+                <span>{{ item.periodLabel }}</span>
+                <span
+                  v-if="item.budget.scope_type === 'multi_category' || item.budget.scope_type === 'expense_type'"
+                  class="px-1.5 py-0.5 rounded-md bg-[var(--surface-subtle)] text-[var(--ink-secondary)] text-[10px] font-semibold"
+                >
+                  {{ item.scopeBadgeLabel }}
+                </span>
+                <span
+                  v-if="item.rolloverCents > 0"
+                  class="tabular-nums px-1.5 py-0.5 rounded-md bg-[#0D9488]/12 text-[#0D9488] text-[10px] font-semibold"
+                >
+                  +{{ formatCentsToEUR(item.rolloverCents) }} rollover
+                </span>
+                <span
+                  v-else-if="item.budget.rollover_unused"
+                  class="px-1.5 py-0.5 rounded-md bg-[var(--surface-subtle)] text-[var(--ink-muted)] text-[10px] font-semibold"
+                >
+                  Rollover
+                </span>
               </div>
             </div>
           </div>
@@ -131,7 +149,7 @@ const totalsSummary = computed(() => {
               <div class="text-sm font-semibold text-[var(--ink-primary)]">
                 {{ formatCentsToEUR(item.spentCents) }}
                 <span class="text-[var(--ink-muted)] font-normal">
-                  / {{ formatCentsToEUR(item.budget.amount_limit) }}
+                  / {{ formatCentsToEUR(item.effectiveLimitCents) }}
                 </span>
               </div>
               <div
@@ -175,10 +193,10 @@ const totalsSummary = computed(() => {
 
         <div class="flex items-center justify-between text-[11px] tabular-nums">
           <span
-            v-if="item.spentCents > item.budget.amount_limit"
+            v-if="item.spentCents > item.effectiveLimitCents"
             class="font-semibold text-[#E11D48]"
           >
-            Sforato di {{ formatCentsToEUR(item.spentCents - item.budget.amount_limit) }}
+            Sforato di {{ formatCentsToEUR(item.spentCents - item.effectiveLimitCents) }}
           </span>
           <span
             v-else-if="item.remainingCents === 0"
