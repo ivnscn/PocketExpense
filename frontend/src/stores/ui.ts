@@ -93,6 +93,7 @@ export const useUiStore = defineStore('ui', () => {
   const editingRecurringRuleId = ref<string | null>(null);
   const recurringModalInitialKind = ref<RecurringKind>('subscription');
   const previewReceiptTxId = ref<string | null>(null);
+  const isSecurityVaultModalOpen = ref<boolean>(false);
 
   function openQuickTransaction(type: TransactionType = 'expense'): void {
     quickTxInitialType.value = type;
@@ -135,6 +136,14 @@ export const useUiStore = defineStore('ui', () => {
     previewReceiptTxId.value = null;
   }
 
+  function openSecurityVaultModal(): void {
+    isSecurityVaultModalOpen.value = true;
+  }
+
+  function closeSecurityVaultModal(): void {
+    isSecurityVaultModalOpen.value = false;
+  }
+
   function closeAllModals(): void {
     isQuickTxModalOpen.value = false;
     isCommandPaletteOpen.value = false;
@@ -145,6 +154,7 @@ export const useUiStore = defineStore('ui', () => {
     isRecurringModalOpen.value = false;
     editingRecurringRuleId.value = null;
     previewReceiptTxId.value = null;
+    isSecurityVaultModalOpen.value = false;
     isIpadSidebarOpen.value = false;
   }
 
@@ -167,6 +177,7 @@ export const useUiStore = defineStore('ui', () => {
     editingRecurringRuleId,
     recurringModalInitialKind,
     previewReceiptTxId,
+    isSecurityVaultModalOpen,
     openQuickTransaction,
     closeQuickTransaction,
     openBudgetModal,
@@ -175,6 +186,8 @@ export const useUiStore = defineStore('ui', () => {
     closeRecurringModal,
     openReceiptPreview,
     closeReceiptPreview,
+    openSecurityVaultModal,
+    closeSecurityVaultModal,
     closeAllModals,
   };
 });

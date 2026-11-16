@@ -23,7 +23,16 @@
 
 ---
 
-## 3. UI/UX & Multi-Device Ergonomics (Apple Ecosystem + Revolut Fintech)
+## 3. Security & Zero-Knowledge Privacy (Strict)
+- **Zero Public Collection Rules:** In PocketBase, `null` API rules mean public unauthenticated access. Every collection rule (`list`, `view`, `create`, `update`, `delete`) MUST explicitly require `@request.auth.id != ""` and ownership validation (`user = @request.auth.id`, or `id = @request.auth.id` on `users`).
+- **Zero-Knowledge Client-Side Encryption (AES-GCM 256-bit):** Sensitive user financial data (`amount` payload, `note`, `account.name`, `category.name`, `recurring_rules.name`, and `receipt` file blobs) MUST be encrypted on the client using Web Crypto API (`AES-GCM` 256-bit) with a non-extractable `CryptoKey` derived via `PBKDF2` (600,000 iterations, SHA-256) from the user's password + per-user random salt (`crypto_salt`). The server/admin MUST NEVER receive the encryption key or plaintext sensitive fields.
+- **SQL Injection & Path Traversal Prevention:** All PocketBase JSVM queries in `./pb_hooks` MUST strictly use bound parameters (`{:paramName}`), never string concatenation. Any file or route parameter handling MUST sanitize paths and reject `..`, `/`, or null bytes.
+- **No Sensitive Logging:** Never log request bodies, passwords, tokens, or decrypted payloads in `pb_hooks` or browser `console.*` in production builds.
+- **Container Hardening:** Run PocketBase as a non-root user inside the Alpine Docker image (`USER pocketbase`, `UID 1000`), set `chmod 700` on `/pb/pb_data`, and disable PocketBase public self-registration if configured via env (`DISABLE_SIGNUP=true` optional flag).
+
+---
+
+## 4. UI/UX & Multi-Device Ergonomics (Apple Ecosystem + Revolut Fintech)
 Whenever creating, modifying, or styling any Vue component, view, modal, or layout, **ALWAYS load and follow `.agents/skills/fintech-liquid-ui/SKILL.md`** alongside these mandatory platform rules:
 
 ### Visual Language: Revolut Clarity × Apple Liquid Glass
@@ -49,7 +58,7 @@ The app is used equally across **iPhone, iPad, and Mac**. Never build a mobile-o
 
 ---
 
-## 4. Agent Execution & Verification Protocol
+## 5. Agent Execution & Verification Protocol
 1. **Skill Loading:**
    - UI/CSS/Component work → Load `.agents/skills/fintech-liquid-ui/SKILL.md`.
    - Database/Migrations/Hooks/SQLite Views → Load `.agents/skills/pocketbase-schema/SKILL.md`.

@@ -12,6 +12,8 @@ import {
   RefreshCw,
   Repeat,
   Search,
+  ShieldAlert,
+  ShieldCheck,
   Sun,
   Target,
   Wallet,
@@ -29,6 +31,7 @@ import QuickTransactionModal from '@/components/QuickTransactionModal.vue';
 import ReceiptPreviewModal from '@/components/ReceiptPreviewModal.vue';
 import RecurringRuleModal from '@/components/RecurringRuleModal.vue';
 import RecurringView from '@/components/RecurringView.vue';
+import SecurityVaultModal from '@/components/SecurityVaultModal.vue';
 import TransactionFeedCard from '@/components/TransactionFeedCard.vue';
 import { syncEngine } from '@/services/syncEngine';
 import { useAuthStore } from '@/stores/auth';
@@ -222,10 +225,10 @@ function selectNavTab(tab: NavTab): void {
           <kbd class="px-1.5 py-0.5 rounded bg-white/20 text-[10px] font-mono">N</kbd>
         </button>
 
-        <div class="flex items-center justify-between gap-1 px-1">
+        <div class="w-full flex items-center justify-between gap-1">
           <button
             type="button"
-            class="tactile-btn h-9 px-2.5 rounded-xl text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors"
+            class="tactile-btn min-w-0 shrink h-7 px-1.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 transition-colors"
             :class="
               isOffline
                 ? 'bg-[#E11D48]/10 text-[#E11D48] dark:text-rose-500 font-semibold'
@@ -247,11 +250,23 @@ function selectNavTab(tab: NavTab): void {
             <span class="truncate">{{ syncLabel }}</span>
           </button>
 
-          <div class="flex items-center gap-1">
+          <div class="shrink-0 flex items-center gap-0.5">
+            <button
+              type="button"
+              aria-label="Sicurezza Zero-Knowledge E2EE"
+              title="Sicurezza Zero-Knowledge (E2EE)"
+              class="tactile-btn h-7 w-7 rounded-lg shrink-0 flex items-center justify-center hover:bg-[var(--surface-subtle)]"
+              :class="authStore.isVaultUnlocked ? 'text-[#0D9488]' : 'text-[#D97706]'"
+              @click="uiStore.openSecurityVaultModal()"
+            >
+              <ShieldCheck v-if="authStore.isVaultUnlocked" class="h-4 w-4" />
+              <ShieldAlert v-else class="h-4 w-4" />
+            </button>
+
             <button
               type="button"
               aria-label="Cambia tema"
-              class="tactile-btn h-9 w-9 rounded-xl flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)]"
+              class="tactile-btn h-7 w-7 rounded-lg shrink-0 flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)]"
               @click="uiStore.cycleThemeMode()"
             >
               <Sun v-if="uiStore.isDark" class="h-4 w-4" />
@@ -260,7 +275,7 @@ function selectNavTab(tab: NavTab): void {
             <button
               type="button"
               aria-label="Esci"
-              class="tactile-btn h-9 w-9 rounded-xl flex items-center justify-center text-[var(--ink-muted)] hover:text-[#E11D48] hover:bg-[#E11D48]/10"
+              class="tactile-btn h-7 w-7 rounded-lg shrink-0 flex items-center justify-center text-[var(--ink-muted)] hover:text-[#E11D48] hover:bg-[#E11D48]/10"
               @click="authStore.logout()"
             >
               <LogOut class="h-4 w-4" />
@@ -306,6 +321,15 @@ function selectNavTab(tab: NavTab): void {
           </div>
 
           <div class="space-y-2 border-t border-[var(--card-border)] pt-3">
+            <button
+              type="button"
+              class="w-full min-h-[44px] px-3.5 rounded-xl text-sm font-medium text-[var(--ink-secondary)] flex items-center gap-3 hover:bg-[var(--surface-subtle)]"
+              @click="uiStore.isIpadSidebarOpen = false; uiStore.openSecurityVaultModal()"
+            >
+              <ShieldCheck v-if="authStore.isVaultUnlocked" class="h-4 w-4 text-[#0D9488]" />
+              <ShieldAlert v-else class="h-4 w-4 text-[#D97706]" />
+              <span>Sicurezza E2EE</span>
+            </button>
             <button
               type="button"
               class="w-full min-h-[44px] px-3.5 rounded-xl text-sm font-medium text-[var(--ink-secondary)] flex items-center gap-3 hover:bg-[var(--surface-subtle)]"
@@ -386,7 +410,23 @@ function selectNavTab(tab: NavTab): void {
                 class="h-3.5 w-3.5 animate-spin text-[#D97706] dark:text-amber-500 shrink-0"
               />
               <CheckCircle2 v-else class="h-3.5 w-3.5 text-[#0D9488] shrink-0" />
-              <span class="whitespace-nowrap">{{ syncLabel }}</span>
+              <span
+                class="whitespace-nowrap"
+                :class="isOffline || isSyncingOrPending ? 'inline' : 'hidden sm:inline'"
+              >
+                {{ syncLabel }}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              aria-label="Sicurezza Zero-Knowledge E2EE"
+              class="tactile-btn h-11 w-11 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center shrink-0"
+              :class="authStore.isVaultUnlocked ? 'text-[#0D9488]' : 'text-[#D97706]'"
+              @click="uiStore.openSecurityVaultModal()"
+            >
+              <ShieldCheck v-if="authStore.isVaultUnlocked" class="h-4 w-4" />
+              <ShieldAlert v-else class="h-4 w-4" />
             </button>
 
             <button
@@ -520,5 +560,6 @@ function selectNavTab(tab: NavTab): void {
     <BudgetAccountModals />
     <RecurringRuleModal />
     <ReceiptPreviewModal />
+    <SecurityVaultModal />
   </div>
 </template>

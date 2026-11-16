@@ -19,12 +19,25 @@ PocketBase v0.23 introduced major breaking changes to its embedded Goja JavaScri
 Every migration in `./pb_migrations/<timestamp>_<name>.js` must define both `up` (`app => { ... }`) and `down` (`app => { ... }`) functions.
 
 ### Strict API Rules (Multi-Tenant Isolation)
-Apply these exact rules to `accounts`, `categories`, `transactions`, `budgets`, and `recurring_rules`:
-- `listRule`: `@request.auth.id != "" && user = @request.auth.id`
-- `viewRule`: `@request.auth.id != "" && user = @request.auth.id`
-- `createRule`: `@request.auth.id != "" && @request.body.user = @request.auth.id`
-- `updateRule`: `@request.auth.id != "" && user = @request.auth.id && @request.body.user:isset = false`
-- `deleteRule`: `@request.auth.id != "" && user = @request.auth.id`
+In PocketBase, `null` rules mean public unauthenticated access. NEVER leave collection rules as `null`.
+- For `users` collection:
+  - `listRule`: `@request.auth.id != "" && id = @request.auth.id`
+  - `viewRule`: `@request.auth.id != "" && id = @request.auth.id`
+  - `createRule`: `""` (public registration unless `DISABLE_SIGNUP=true` rejects non-superuser signups in `./pb_hooks/main.pb.js`)
+  - `updateRule`: `@request.auth.id != "" && id = @request.auth.id`
+  - `deleteRule`: `@request.auth.id != "" && id = @request.auth.id`
+  - Includes `crypto_salt` (`text`, max `128`) and `e2ee_verifier` (`text`, max `512`) for PBKDF2 key derivation and client-side key verification.
+- Apply these exact rules to `accounts`, `categories`, `transactions`, `budgets`, and `recurring_rules`:
+  - `listRule`: `@request.auth.id != "" && user = @request.auth.id`
+  - `viewRule`: `@request.auth.id != "" && user = @request.auth.id`
+  - `createRule`: `@request.auth.id != "" && @request.body.user = @request.auth.id`
+  - `updateRule`: `@request.auth.id != "" && user = @request.auth.id && @request.body.user:isset = false`
+  - `deleteRule`: `@request.auth.id != "" && user = @request.auth.id`
+
+### Zero-Knowledge E2EE Storage Model
+- Every user-owned financial collection (`accounts`, `categories`, `transactions`, `budgets`, `recurring_rules`) includes `encrypted_payload` (`text`, required: `false`, max: `16384`).
+- Sensitive text fields (`name` up to `512` chars, `note` up to `2048` chars) store `enc:v1:<iv>:<ciphertext>` strings, and server-side numeric amount columns (`amount`, `initial_balance`, `amount_limit`, `original_amount`, `foreign_amount_cents`) are blinded to `0` (`min: 0`, `required: false`, `onlyInt: true`, `noDecimal: true`) while real integer cents and plaintext fields live inside `encrypted_payload`.
+- `transactions.receipt` allows `"application/octet-stream"` in `mimeTypes` (`["image/jpeg", "image/png", "image/webp", "application/pdf", "application/octet-stream"]`, `maxSize: 6291456`) so AES-GCM encrypted receipt blobs pass PocketBase magic-byte validation.
 
 ### Collection Fields Specification
 1. **`accounts`**
@@ -104,9 +117,12 @@ GROUP BY t.user, month, t.category, t.type
 ## 4. Receipt Protection & Hooks
 
 - Set `receipt` field on `transactions` as **Protected** (`protected: true`) so files require a short-lived PocketBase file token (`pb.files.getToken()`) and cannot be guessed via public URLs.
+- Register global HTTP security headers middleware via `routerUse` in `./pb_hooks/main.pb.js` (`Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: SAMEORIGIN`, `Permissions-Policy`).
+- Support `DISABLE_SIGNUP=true` via `onRecordCreateRequest(..., "users")` and enforce `0o700` permissions on `/pb/pb_data` on bootstrap.
+- Strictly use bound parameters (`{:paramName}`) in all `$app.findRecordsByFilter` queries and sanitize/validate route parameters (`^[a-z0-9]{15}$`, rejecting `..`, `/`, `\`, or null bytes).
 - Add a `onRecordAfterCreateSuccess` hook in `./pb_hooks/main.pb.js` on the `users` collection to automatically seed default Italian categories (`Spesa`, `Ristoranti`, `Trasporti`, `Casa & Bollette`, `Salute`, `Svago`, `Stipendio`) and a default `Conto Principale` account for new users.
 - Keep shared JSVM business logic in helper modules (e.g. `./pb_hooks/recurring_processor.js`, non-`.pb.js`) and `require(\`\${__hooks}/recurring_processor.js\`)` inside each callback, because PocketBase v0.23+ runs hooks, `cronAdd`, and `routerAdd` callbacks in isolated Goja VM contexts.
-- Register `cronAdd("process_recurring_rules", "15 0 * * *", ...)` and authenticated endpoint `POST /api/recurring/run-due` (`$apis.requireAuth()`) to convert due `recurring_rules` into `transactions` with integer-only arithmetic (`Math.round((original_amount * exchange_rate_micros) / 1_000_000)`), enforce idempotency via `(recurring_rule, occurrence_date)`, and advance `next_run_date` with end-of-month clamping.
+- Register `cronAdd("process_recurring_rules", "15 0 * * *", ...)` and authenticated endpoint `POST /api/recurring/run-due` (`$apis.requireAuth()`) to convert non-E2EE due `recurring_rules` into `transactions` with integer-only arithmetic (`Math.round((original_amount * exchange_rate_micros) / 1_000_000)`), enforce idempotency via `(recurring_rule, occurrence_date)`, and advance `next_run_date` with end-of-month clamping (E2EE-encrypted rules with `encrypted_payload` are processed client-side).
 
 ```
 

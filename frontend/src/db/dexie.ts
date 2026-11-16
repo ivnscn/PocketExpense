@@ -7,6 +7,7 @@ import type {
   OutboxEntry,
   RecurringRule,
   Transaction,
+  VaultKeyEntry,
 } from '@/types/models';
 
 export class PocketExpenseDB extends Dexie {
@@ -17,6 +18,7 @@ export class PocketExpenseDB extends Dexie {
   recurring_rules!: Table<RecurringRule, string>;
   outbox!: Table<OutboxEntry, number>;
   meta!: Table<MetaEntry, string>;
+  vault_keys!: Table<VaultKeyEntry, string>;
 
   constructor() {
     super('PocketExpenseDB');
@@ -40,6 +42,19 @@ export class PocketExpenseDB extends Dexie {
       outbox: '++seq, id, collection, operation, status, createdAt',
       meta: 'key',
     });
+
+    this.version(3).stores({
+      accounts: 'id, user, type, archived, updated',
+      categories: 'id, user, type, updated',
+      transactions:
+        'id, user, date, category, account, to_account, type, recurring_rule, occurrence_date, deleted_at, updated',
+      budgets: 'id, user, category, period, updated',
+      recurring_rules:
+        'id, user, account, category, kind, type, frequency, next_run_date, active, updated',
+      outbox: '++seq, id, collection, operation, status, createdAt',
+      meta: 'key',
+      vault_keys: 'userId',
+    });
   }
 }
 
@@ -56,6 +71,7 @@ export async function clearUserLocalData(): Promise<void> {
       db.recurring_rules,
       db.outbox,
       db.meta,
+      db.vault_keys,
     ],
     async () => {
       await Promise.all([
@@ -66,6 +82,7 @@ export async function clearUserLocalData(): Promise<void> {
         db.recurring_rules.clear(),
         db.outbox.clear(),
         db.meta.clear(),
+        db.vault_keys.clear(),
       ]);
     },
   );

@@ -7,6 +7,10 @@ function extractYmd(raw) {
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : "";
 }
 
+function isValidRecordId(id) {
+  return typeof id === "string" && /^[a-z0-9]{15}$/.test(id);
+}
+
 function daysInMonth(year, month1To12) {
   return new Date(Date.UTC(year, month1To12, 0)).getUTCDate();
 }
@@ -55,6 +59,16 @@ function computeAccountAmountCents(originalAmountCents, originalCurrency, accoun
 
 function processDueRecurringRules(app, options) {
   const opts = options || {};
+  if (opts.requireUser && !isValidRecordId(opts.userId)) {
+    throw new Error("Missing or invalid authenticated user scope");
+  }
+  if (opts.userId && !isValidRecordId(opts.userId)) {
+    throw new Error("Invalid userId scope");
+  }
+  if (opts.ruleId && !isValidRecordId(opts.ruleId)) {
+    throw new Error("Invalid ruleId parameter");
+  }
+
   const todayYmd = extractYmd(opts.todayYmd) || new Date().toISOString().slice(0, 10);
   const todayEnd = `${todayYmd} 23:59:59.999Z`;
 
@@ -88,6 +102,11 @@ function processDueRecurringRules(app, options) {
     const rule = dueRules[i];
     if (!rule) continue;
 
+    // E2EE-encrypted rules store amounts/notes inside client-encrypted ciphertext; processed client-side
+    if (String(rule.getString("encrypted_payload") || "").trim() !== "") {
+      continue;
+    }
+
     // If auto_post is disabled, wait for explicit confirmation via ruleId
     if (!rule.getBool("auto_post") && opts.ruleId !== rule.id) {
       continue;
@@ -101,6 +120,11 @@ function processDueRecurringRules(app, options) {
       accountRecord = app.findRecordById("accounts", rule.getString("account"));
     } catch {
       app.logger().warn("Skipping recurring rule due to missing account", "ruleId", rule.id);
+      continue;
+    }
+
+    if (accountRecord.getString("user") !== rule.getString("user")) {
+      app.logger().warn("Skipping recurring rule due to owner mismatch", "ruleId", rule.id);
       continue;
     }
 

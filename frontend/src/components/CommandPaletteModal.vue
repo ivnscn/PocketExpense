@@ -8,6 +8,7 @@ import {
   Paperclip,
   Repeat,
   Search,
+  ShieldCheck,
   Sun,
   Target,
   X,
@@ -87,6 +88,11 @@ function triggerNewRecurring(): void {
 function triggerToggleTheme(): void {
   uiStore.cycleThemeMode();
   uiStore.isCommandPaletteOpen = false;
+}
+
+function triggerSecurityVault(): void {
+  uiStore.isCommandPaletteOpen = false;
+  uiStore.openSecurityVaultModal();
 }
 
 function selectTransaction(tx: Transaction): void {
@@ -183,6 +189,14 @@ function selectTransaction(tx: Transaction): void {
               >
                 <ArrowLeftRight class="h-3.5 w-3.5" />
                 Giroconto tra conti
+              </button>
+              <button
+                type="button"
+                class="tactile-btn h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-semibold text-[var(--ink-primary)] flex items-center justify-center gap-1.5"
+                @click="triggerSecurityVault()"
+              >
+                <ShieldCheck class="h-3.5 w-3.5 text-[#0D9488]" />
+                Sicurezza E2EE
               </button>
             </div>
           </div>

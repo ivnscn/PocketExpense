@@ -114,3 +114,10 @@ export interface MetaEntry {
   key: string;
   value: string;
 }
+
+export interface VaultKeyEntry {
+  userId: string;
+  key: CryptoKey;
+  salt: string;
+  updatedAt: string;
+}

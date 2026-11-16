@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
+import { decryptReceiptBuffer, getActiveVaultKey, restoreVaultKey } from '@/crypto/e2ee';
 import { db } from '@/db/dexie';
 import { pb } from '@/services/pocketbase';
 import { syncEngine, type SyncStatusSnapshot } from '@/services/syncEngine';
@@ -691,17 +692,35 @@ export const useFinanceStore = defineStore('finance', () => {
       throw new Error('Anteprima ricevuta protetta non disponibile offline.');
     }
 
+    const vaultKey = getActiveVaultKey(tx.user) ?? (await restoreVaultKey(tx.user));
+    if (!vaultKey) {
+      throw new Error('Sblocca il vault E2EE per decifrare questa ricevuta.');
+    }
+
     const token = await pb.files.getToken();
     const url = pb.files.getURL({ collectionName: 'transactions', ...tx }, tx.receipt, { token });
     if (!url) {
       throw new Error('Impossibile generare il link protetto della ricevuta.');
     }
 
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error('Impossibile scaricare la ricevuta cifrata dal server.');
+    }
+
+    const encryptedBuffer = await response.arrayBuffer();
+    const decrypted = await decryptReceiptBuffer(
+      encryptedBuffer,
+      vaultKey,
+      response.headers.get('content-type') || undefined,
+      tx.receipt,
+    );
+
     return {
-      url,
-      isPdf: tx.receipt.toLowerCase().endsWith('.pdf'),
-      fileName: tx.receipt,
-      revoke: false,
+      url: URL.createObjectURL(decrypted.blob),
+      isPdf: decrypted.isPdf,
+      fileName: decrypted.fileName,
+      revoke: true,
     };
   }
 

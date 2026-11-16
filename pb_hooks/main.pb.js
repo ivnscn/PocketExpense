@@ -1,5 +1,52 @@
 /// <reference path="../pb_data/types.d.ts" />
 
+onBootstrap((e) => {
+  e.next();
+  try {
+    $os.chmod("/pb/pb_data", 0o700);
+  } catch {
+    // Ignore when running outside Docker container layout
+  }
+});
+
+routerUse((e) => {
+  const reqPath = e.request && e.request.url ? String(e.request.url.path || "") : "";
+  const isAdminUi = reqPath === "/_" || reqPath.startsWith("/_/");
+
+  const header = e.response.header();
+  header.set("X-Content-Type-Options", "nosniff");
+  header.set("Referrer-Policy", "no-referrer");
+  header.set("X-Frame-Options", "SAMEORIGIN");
+  header.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+
+  if (isAdminUi) {
+    header.set(
+      "Content-Security-Policy",
+      "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self'",
+    );
+  } else {
+    header.set(
+      "Content-Security-Policy",
+      "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self' blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
+    );
+  }
+
+  return e.next();
+});
+
+onRecordCreateRequest((e) => {
+  const disableSignup =
+    String($os.getenv("DISABLE_SIGNUP") || "")
+      .trim()
+      .toLowerCase() === "true";
+
+  if (disableSignup && !e.hasSuperuserAuth()) {
+    return e.json(403, { message: "Public registration is disabled." });
+  }
+
+  return e.next();
+}, "users");
+
 onRecordAfterCreateSuccess((e) => {
   const userId = e.record.id;
 
@@ -35,8 +82,8 @@ onRecordAfterCreateSuccess((e) => {
       rec.set("color", cat.color);
       $app.save(rec);
     }
-  } catch (err) {
-    $app.logger().error("Failed to seed defaults for user", "userId", userId, "error", String(err));
+  } catch {
+    $app.logger().error("Failed to seed defaults for user", "userId", userId);
   }
 
   e.next();
@@ -78,8 +125,8 @@ cronAdd("process_recurring_rules", "15 0 * * *", () => {
   try {
     const processor = require(`${__hooks}/recurring_processor.js`);
     processor.processDueRecurringRules($app, {});
-  } catch (err) {
-    $app.logger().error("Failed to run process_recurring_rules cron", "error", String(err));
+  } catch {
+    $app.logger().error("Failed to run process_recurring_rules cron");
   }
 });
 
@@ -87,21 +134,38 @@ routerAdd(
   "POST",
   "/api/recurring/run-due",
   (e) => {
-    const userId = e.auth ? e.auth.id : "";
-    if (!userId) {
+    const userId = e.auth ? String(e.auth.id || "") : "";
+    if (!userId || !/^[a-z0-9]{15}$/.test(userId)) {
       return e.json(401, { message: "Unauthorized" });
     }
 
     try {
       const info = e.requestInfo();
       const body = info && info.body ? info.body : {};
-      const ruleId = typeof body.ruleId === "string" ? body.ruleId : "";
+      const rawRuleId = typeof body.ruleId === "string" ? body.ruleId.trim() : "";
+
+      if (rawRuleId) {
+        if (
+          rawRuleId.includes("..") ||
+          rawRuleId.includes("/") ||
+          rawRuleId.includes("\\") ||
+          rawRuleId.includes("\0") ||
+          !/^[a-z0-9]{15}$/.test(rawRuleId)
+        ) {
+          return e.json(400, { message: "Invalid ruleId parameter" });
+        }
+      }
+
       const processor = require(`${__hooks}/recurring_processor.js`);
-      const result = processor.processDueRecurringRules($app, { userId, ruleId });
+      const result = processor.processDueRecurringRules($app, {
+        userId,
+        ruleId: rawRuleId,
+        requireUser: true,
+      });
       return e.json(200, result);
-    } catch (err) {
-      $app.logger().error("Failed /api/recurring/run-due", "userId", userId, "error", String(err));
-      return e.json(500, { message: String(err) });
+    } catch {
+      $app.logger().error("Failed /api/recurring/run-due", "userId", userId);
+      return e.json(500, { message: "Errore elaborazione ricorrenze" });
     }
   },
   $apis.requireAuth(),

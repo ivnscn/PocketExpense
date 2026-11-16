@@ -1,4 +1,12 @@
 import { ClientResponseError } from 'pocketbase';
+import {
+  buildServerEncryptionUpgradePayload,
+  decryptRecordFromServer,
+  encryptReceiptBlob,
+  encryptRecordPayload,
+  getActiveVaultKey,
+  restoreVaultKey,
+} from '@/crypto/e2ee';
 import { db } from '@/db/dexie';
 import { pb } from '@/services/pocketbase';
 import type {
@@ -6,10 +14,13 @@ import type {
   Budget,
   Category,
   OutboxEntry,
+  RecurringFrequency,
   RecurringRule,
   SyncCollectionName,
   Transaction,
 } from '@/types/models';
+import { computeConvertedAmountCents } from '@/utils/currency';
+import { generatePbId } from '@/utils/id';
 
 export type SyncState = 'idle' | 'syncing' | 'offline' | 'error';
 
@@ -33,6 +44,54 @@ const SYNC_COLLECTIONS: readonly SyncCollectionName[] = [
 ] as const;
 
 const MAX_RETRIES = 5;
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function extractYmd(raw: string): string {
+  const s = String(raw || '').trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : '';
+}
+
+function daysInMonthUtc(year: number, month1To12: number): number {
+  return new Date(Date.UTC(year, month1To12, 0)).getUTCDate();
+}
+
+function advanceNextRunDateYmd(
+  ymd: string,
+  frequency: RecurringFrequency,
+  billingDay: number,
+): string {
+  const parts = ymd.split('-');
+  const year = Number.parseInt(parts[0] ?? '2026', 10);
+  const month = Number.parseInt(parts[1] ?? '1', 10);
+  const day = Number.parseInt(parts[2] ?? '1', 10);
+
+  if (frequency === 'weekly') {
+    const dt = new Date(Date.UTC(year, month - 1, day + 7));
+    return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+  }
+
+  const targetDay = billingDay >= 1 && billingDay <= 31 ? billingDay : day;
+
+  if (frequency === 'monthly' || frequency === 'quarterly') {
+    const step = frequency === 'quarterly' ? 3 : 1;
+    const totalMonths = year * 12 + (month - 1) + step;
+    const nextYear = Math.floor(totalMonths / 12);
+    const nextMonth = (totalMonths % 12) + 1;
+    const clampedDay = Math.min(targetDay, daysInMonthUtc(nextYear, nextMonth));
+    return `${nextYear}-${pad2(nextMonth)}-${pad2(clampedDay)}`;
+  }
+
+  const nextYear = year + 1;
+  const clampedDay = Math.min(targetDay, daysInMonthUtc(nextYear, month));
+  return `${nextYear}-${pad2(month)}-${pad2(clampedDay)}`;
+}
+
+function todayUtcYmd(): string {
+  return new Date().toISOString().slice(0, 10);
+}
 
 class SyncEngine {
   private listeners = new Set<SyncListener>();
@@ -105,6 +164,12 @@ class SyncEngine {
     }
   }
 
+  private async requireVaultKey(): Promise<CryptoKey | null> {
+    const userId = pb.authStore.record?.id;
+    if (!userId) return null;
+    return getActiveVaultKey(userId) ?? (await restoreVaultKey(userId));
+  }
+
   async enqueueMutation(
     entry: Omit<OutboxEntry, 'seq' | 'status' | 'retryCount' | 'createdAt'>,
   ): Promise<void> {
@@ -134,6 +199,7 @@ class SyncEngine {
     operation: OutboxEntry['operation'],
     payload: Record<string, unknown>,
     receiptBlob?: Blob,
+    receiptFilename = 'receipt_enc.bin',
   ): Record<string, unknown> | FormData {
     const sanitized: Record<string, unknown> = { ...payload };
     if (operation === 'update') {
@@ -152,7 +218,7 @@ class SyncEngine {
           formData.append(k, String(v));
         }
       }
-      formData.append('receipt', receiptBlob, this.resolveReceiptFilename(receiptBlob));
+      formData.append('receipt', receiptBlob, receiptFilename);
       return formData;
     }
 
@@ -236,6 +302,11 @@ class SyncEngine {
       return;
     }
 
+    const vaultKey = await this.requireVaultKey();
+    if (!vaultKey) {
+      return;
+    }
+
     this.flushPromise = this.runFlushLoop();
     try {
       await this.flushPromise;
@@ -253,6 +324,11 @@ class SyncEngine {
         return;
       }
       if (!pb.authStore.isValid) {
+        return;
+      }
+
+      const vaultKey = await this.requireVaultKey();
+      if (!vaultKey) {
         return;
       }
 
@@ -274,16 +350,44 @@ class SyncEngine {
 
           try {
             if (entry.operation === 'create') {
-              const body = this.buildRequestBody('create', entry.payload, entry.receiptBlob);
+              const encryptedPayload = await encryptRecordPayload(
+                entry.collection,
+                entry.payload,
+                'create',
+                vaultKey,
+              );
+              const encryptedReceipt = entry.receiptBlob
+                ? await encryptReceiptBlob(
+                    entry.receiptBlob,
+                    vaultKey,
+                    this.resolveReceiptFilename(entry.receiptBlob),
+                  )
+                : undefined;
+              const body = this.buildRequestBody(
+                'create',
+                encryptedPayload,
+                encryptedReceipt,
+                'receipt_enc.bin',
+              );
               try {
                 const created = await pb.collection(entry.collection).create(body);
-                await this.upsertLocalRecord(entry.collection, created);
+                const { record: decrypted } = await decryptRecordFromServer(
+                  entry.collection,
+                  created,
+                  vaultKey,
+                );
+                await this.upsertLocalRecord(entry.collection, decrypted);
               } catch (err) {
                 if (err instanceof ClientResponseError && err.status === 400) {
                   // Idempotent duplicate check: see if record with this 15-char ID already exists
                   try {
                     const existing = await pb.collection(entry.collection).getOne(entry.id);
-                    await this.upsertLocalRecord(entry.collection, existing);
+                    const { record: decrypted } = await decryptRecordFromServer(
+                      entry.collection,
+                      existing,
+                      vaultKey,
+                    );
+                    await this.upsertLocalRecord(entry.collection, decrypted);
                   } catch {
                     throw err;
                   }
@@ -292,10 +396,33 @@ class SyncEngine {
                 }
               }
             } else if (entry.operation === 'update') {
-              const body = this.buildRequestBody('update', entry.payload, entry.receiptBlob);
+              const encryptedPayload = await encryptRecordPayload(
+                entry.collection,
+                entry.payload,
+                'update',
+                vaultKey,
+              );
+              const encryptedReceipt = entry.receiptBlob
+                ? await encryptReceiptBlob(
+                    entry.receiptBlob,
+                    vaultKey,
+                    this.resolveReceiptFilename(entry.receiptBlob),
+                  )
+                : undefined;
+              const body = this.buildRequestBody(
+                'update',
+                encryptedPayload,
+                encryptedReceipt,
+                'receipt_enc.bin',
+              );
               try {
                 const updated = await pb.collection(entry.collection).update(entry.id, body);
-                await this.upsertLocalRecord(entry.collection, updated);
+                const { record: decrypted } = await decryptRecordFromServer(
+                  entry.collection,
+                  updated,
+                  vaultKey,
+                );
+                await this.upsertLocalRecord(entry.collection, decrypted);
               } catch (err) {
                 if (err instanceof ClientResponseError && err.status === 404) {
                   await this.deleteLocalRecord(entry.collection, entry.id);
@@ -358,6 +485,9 @@ class SyncEngine {
     }
     if (!pb.authStore.isValid) return;
 
+    const vaultKey = await this.requireVaultKey();
+    if (!vaultKey) return;
+
     this.isPulling = true;
     this.state = 'syncing';
     await this.emitStatus(false);
@@ -372,7 +502,9 @@ class SyncEngine {
       for (const col of SYNC_COLLECTIONS) {
         const cursorKey = `cursor_${col}`;
         const cursorMeta = await db.meta.get(cursorKey);
-        const filter = cursorMeta?.value ? `updated >= "${cursorMeta.value}"` : undefined;
+        const filter = cursorMeta?.value
+          ? pb.filter('updated >= {:cursor}', { cursor: cursorMeta.value })
+          : undefined;
 
         const records = await pb.collection(col).getFullList({
           filter,
@@ -386,7 +518,7 @@ class SyncEngine {
         let maxUpdated = cursorMeta?.value ?? '';
 
         for (const rec of records) {
-          const remoteUpdated = String(rec.updated ?? '');
+          let remoteUpdated = String(rec.updated ?? '');
           if (remoteUpdated > maxUpdated) {
             maxUpdated = remoteUpdated;
           }
@@ -396,25 +528,48 @@ class SyncEngine {
             continue;
           }
 
+          const { record: decrypted, needsServerEncryptionUpgrade } =
+            await decryptRecordFromServer(col, rec, vaultKey);
+
+          if (needsServerEncryptionUpgrade) {
+            try {
+              const upgradePatch = await buildServerEncryptionUpgradePayload(
+                col,
+                decrypted,
+                vaultKey,
+              );
+              const upgraded = await pb.collection(col).update(rec.id, upgradePatch);
+              const upgradedUpdated = String(upgraded.updated ?? '');
+              if (upgradedUpdated > maxUpdated) {
+                maxUpdated = upgradedUpdated;
+              }
+              remoteUpdated = upgradedUpdated || remoteUpdated;
+              decrypted.updated = remoteUpdated;
+            } catch {
+              // Retry upgrade on next sync cycle if update fails transiently
+            }
+          }
+
           const local = await this.getLocalRecord(col, rec.id);
-          const remoteDeletedAt = typeof rec.deleted_at === 'string' ? rec.deleted_at : '';
+          const remoteDeletedAt =
+            typeof decrypted.deleted_at === 'string' ? decrypted.deleted_at : '';
 
           if (!local) {
-            await this.upsertLocalRecord(col, rec);
+            await this.upsertLocalRecord(col, decrypted);
             changed = true;
             continue;
           }
 
           // Soft deletion wins over concurrent edits if deleted_at >= local.updated
           if (remoteDeletedAt && remoteDeletedAt >= local.updated) {
-            await this.upsertLocalRecord(col, rec);
+            await this.upsertLocalRecord(col, decrypted);
             changed = true;
             continue;
           }
 
           // Last-Write-Wins via ISO updated timestamps
           if (remoteUpdated >= local.updated) {
-            await this.upsertLocalRecord(col, rec);
+            await this.upsertLocalRecord(col, decrypted);
             changed = true;
           }
         }
@@ -441,15 +596,165 @@ class SyncEngine {
     }
   }
 
+  private async processLocalDueRecurringRules(
+    targetRuleId?: string,
+  ): Promise<{ processedRules: number; createdTransactions: number }> {
+    const uid = pb.authStore.record?.id;
+    if (!uid) return { processedRules: 0, createdTransactions: 0 };
+
+    const todayYmd = todayUtcYmd();
+    const [rules, accounts, existingTxs] = await Promise.all([
+      db.recurring_rules.where('user').equals(uid).toArray(),
+      db.accounts.where('user').equals(uid).toArray(),
+      db.transactions.where('user').equals(uid).toArray(),
+    ]);
+
+    const accountMap = new Map(accounts.map((a) => [a.id, a]));
+    const existingKeys = new Set(
+      existingTxs
+        .filter((t) => t.recurring_rule && t.occurrence_date)
+        .map((t) => `${t.recurring_rule}::${t.occurrence_date}`),
+    );
+
+    let processedRules = 0;
+    let createdTransactions = 0;
+
+    for (const rule of rules) {
+      if (!rule.active) continue;
+      if (targetRuleId && rule.id !== targetRuleId) continue;
+      if (!rule.auto_post && targetRuleId !== rule.id) continue;
+
+      let occurrenceDate = extractYmd(rule.next_run_date);
+      if (!occurrenceDate || occurrenceDate > todayYmd) continue;
+
+      const acc = accountMap.get(rule.account);
+      if (!acc) continue;
+
+      const origAmount = Math.trunc(rule.original_amount || 0);
+      if (origAmount < 1) continue;
+
+      const origCur = String(rule.original_currency || 'EUR').toUpperCase();
+      const accCur = String(acc.currency || 'EUR').toUpperCase();
+      const isForeign = origCur !== accCur;
+      const composedNote = rule.note?.trim()
+        ? `${rule.name} — ${rule.note.trim()}`
+        : rule.name;
+
+      let cycles = 0;
+      let advanced = false;
+
+      while (occurrenceDate && occurrenceDate <= todayYmd && cycles < 24) {
+        cycles += 1;
+        const idempotencyKey = `${rule.id}::${occurrenceDate}`;
+
+        if (!existingKeys.has(idempotencyKey)) {
+          const accountAmountCents = computeConvertedAmountCents(
+            origAmount,
+            origCur,
+            accCur,
+            rule.exchange_rate_micros,
+          );
+          const txId = generatePbId();
+          const nowIso = new Date().toISOString();
+          const txDateIso = `${occurrenceDate} 12:00:00.000Z`;
+
+          const txRecord: Transaction = {
+            id: txId,
+            user: uid,
+            account: rule.account,
+            to_account: '',
+            category: rule.category,
+            type: rule.type,
+            amount: accountAmountCents,
+            date: txDateIso,
+            note: composedNote.slice(0, 240),
+            receipt: '',
+            recurring_rule: rule.id,
+            occurrence_date: occurrenceDate,
+            foreign_amount_cents: isForeign ? origAmount : 0,
+            foreign_currency: isForeign ? origCur : '',
+            deleted_at: '',
+            created: nowIso,
+            updated: nowIso,
+          };
+
+          await db.transactions.put(txRecord);
+          await db.outbox.add({
+            id: txId,
+            collection: 'transactions',
+            operation: 'create',
+            payload: {
+              id: txRecord.id,
+              user: txRecord.user,
+              account: txRecord.account,
+              to_account: txRecord.to_account,
+              category: txRecord.category,
+              type: txRecord.type,
+              amount: txRecord.amount,
+              date: txRecord.date,
+              note: txRecord.note,
+              recurring_rule: txRecord.recurring_rule,
+              occurrence_date: txRecord.occurrence_date,
+              foreign_amount_cents: txRecord.foreign_amount_cents,
+              foreign_currency: txRecord.foreign_currency,
+              deleted_at: '',
+            },
+            status: 'pending',
+            retryCount: 0,
+            createdAt: Date.now(),
+          });
+
+          existingKeys.add(idempotencyKey);
+          createdTransactions += 1;
+        }
+
+        occurrenceDate = advanceNextRunDateYmd(occurrenceDate, rule.frequency, rule.billing_day);
+        advanced = true;
+      }
+
+      if (advanced && occurrenceDate) {
+        const nextRunIso = `${occurrenceDate} 00:00:00.000Z`;
+        const nowIso = new Date().toISOString();
+        await db.recurring_rules.put({
+          ...rule,
+          next_run_date: nextRunIso,
+          updated: nowIso,
+        });
+        await db.outbox.add({
+          id: rule.id,
+          collection: 'recurring_rules',
+          operation: 'update',
+          payload: {
+            next_run_date: nextRunIso,
+          },
+          status: 'pending',
+          retryCount: 0,
+          createdAt: Date.now(),
+        });
+        processedRules += 1;
+      }
+    }
+
+    if (createdTransactions > 0 || processedRules > 0) {
+      await this.emitStatus(true);
+    }
+
+    return { processedRules, createdTransactions };
+  }
+
   async runDueRecurringRules(
     ruleId?: string,
   ): Promise<{ processedRules: number; createdTransactions: number }> {
+    const localResult = await this.processLocalDueRecurringRules(ruleId);
+
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      return { processedRules: 0, createdTransactions: 0 };
+      return localResult;
     }
     if (!pb.authStore.isValid) {
-      return { processedRules: 0, createdTransactions: 0 };
+      return localResult;
     }
+
+    await this.flushOutbox();
 
     try {
       const res = await pb.send<{
@@ -460,11 +765,12 @@ class SyncEngine {
         body: ruleId ? { ruleId } : {},
       });
       return {
-        processedRules: Number(res?.processedRules ?? 0),
-        createdTransactions: Number(res?.createdTransactions ?? 0),
+        processedRules: localResult.processedRules + Number(res?.processedRules ?? 0),
+        createdTransactions:
+          localResult.createdTransactions + Number(res?.createdTransactions ?? 0),
       };
     } catch {
-      return { processedRules: 0, createdTransactions: 0 };
+      return localResult;
     }
   }
 
@@ -473,8 +779,9 @@ class SyncEngine {
       this.state = 'idle';
     }
     await this.flushOutbox();
-    await this.runDueRecurringRules();
     await this.pullIncrementalChanges();
+    await this.runDueRecurringRules();
+    await this.flushOutbox();
   }
 
   async startRealtimeSync(): Promise<void> {
@@ -504,17 +811,37 @@ class SyncEngine {
             return;
           }
 
+          const vaultKey = await this.requireVaultKey();
+          if (!vaultKey) return;
+
+          const { record: decrypted, needsServerEncryptionUpgrade } =
+            await decryptRecordFromServer(col, event.record, vaultKey);
+
+          if (needsServerEncryptionUpgrade) {
+            try {
+              const upgradePatch = await buildServerEncryptionUpgradePayload(
+                col,
+                decrypted,
+                vaultKey,
+              );
+              const upgraded = await pb.collection(col).update(event.record.id, upgradePatch);
+              decrypted.updated = String(upgraded.updated ?? decrypted.updated ?? '');
+            } catch {
+              // Retry on next pull
+            }
+          }
+
           const local = await this.getLocalRecord(col, event.record.id);
-          const remoteUpdated = String(event.record.updated ?? '');
+          const remoteUpdated = String(decrypted.updated ?? '');
           const remoteDeletedAt =
-            typeof event.record.deleted_at === 'string' ? event.record.deleted_at : '';
+            typeof decrypted.deleted_at === 'string' ? decrypted.deleted_at : '';
 
           if (
             !local ||
             (remoteDeletedAt && remoteDeletedAt >= local.updated) ||
             remoteUpdated >= local.updated
           ) {
-            await this.upsertLocalRecord(col, event.record);
+            await this.upsertLocalRecord(col, decrypted);
             this.lastSyncedAt = new Date().toISOString();
             await this.emitStatus(true);
           }
