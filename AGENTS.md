@@ -58,7 +58,20 @@ The app is used equally across **iPhone, iPad, and Mac**. Never build a mobile-o
 
 ---
 
-## 5. Agent Execution & Verification Protocol
+## 5. Code Maintainability, Modularity & File Size Budgets (Strict)
+Code MUST remain human-readable, modular, and strictly separated by responsibility:
+- **Hard File Line Budgets:**
+  - **Vue Components & Views (`*.vue`):** Soft limit `220 lines`, hard ceiling `300 lines`. Extract complex sections, modals, forms, and list rows into focused sub-components (`src/components/<domain>/`) and extract stateful logic into composables (`src/composables/use*.ts`).
+  - **TypeScript Modules, Stores & Services (`*.ts`):** Soft limit `200 lines`, hard ceiling `280 lines`. Split monolithic stores or sync engines by domain or pipeline stage (e.g., `outbox.ts`, `deltaPull.ts`, `realtime.ts`).
+  - **PocketBase Hooks (`pb_hooks/*.pb.js`):** Keep `main.pb.js` as a thin entrypoint registering modules loaded via `require(`${__hooks}/modules/...`)` (e.g., `securityHeaders.js`, `userSeed.js`, `recurringCron.js`).
+- **Strict Separation of Concerns:**
+  - `.vue` components handle **presentation and user interaction only**—never raw IndexedDB/Dexie queries, Web Crypto primitives, or multi-step currency/date math.
+  - Pure domain logic (integer-cent arithmetic, currency conversion, date clamping, validation) MUST live in pure, side-effect-free TypeScript functions under `src/domain/` with zero Vue/Pinia imports.
+- **No Dead Code or Duplicate Helpers:** Consolidate repeated formatting, icon mapping, and modal boilerplate into shared utilities and base UI primitives (`GlassModal`, `GlassSelect`, `CurrencyInput`).
+
+---
+
+## 6. Agent Execution & Verification Protocol
 1. **Skill Loading:**
    - UI/CSS/Component work → Load `.agents/skills/fintech-liquid-ui/SKILL.md`.
    - Database/Migrations/Hooks/SQLite Views → Load `.agents/skills/pocketbase-schema/SKILL.md`.
