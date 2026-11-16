@@ -1,0 +1,173 @@
+<script setup lang="ts">
+import { ArrowLeftRight, Trash2 } from 'lucide-vue-next';
+import { useFinanceStore } from '@/stores/finance';
+import { useUiStore } from '@/stores/ui';
+import type { Transaction } from '@/types/models';
+import { formatCentsToEUR } from '@/utils/currency';
+import { resolveCategoryIcon } from '@/utils/icons';
+
+const financeStore = useFinanceStore();
+const uiStore = useUiStore();
+
+function rowTitle(tx: Transaction): string {
+  if (tx.note.trim()) return tx.note.trim();
+  if (tx.type === 'transfer') return 'Giroconto';
+  return financeStore.categoryById.get(tx.category)?.name ?? (tx.type === 'income' ? 'Entrata' : 'Spesa');
+}
+
+function rowSubtitle(tx: Transaction): string {
+  const accName = financeStore.accountById.get(tx.account)?.name ?? 'Conto';
+  if (tx.type === 'transfer') {
+    const destName = financeStore.accountById.get(tx.to_account)?.name ?? 'Conto';
+    return `${accName} → ${destName}`;
+  }
+  const catName = financeStore.categoryById.get(tx.category)?.name;
+  return catName ? `${catName} · ${accName}` : accName;
+}
+
+function formattedAmount(tx: Transaction): string {
+  if (tx.type === 'income') {
+    return formatCentsToEUR(tx.amount, true);
+  }
+  if (tx.type === 'expense') {
+    return formatCentsToEUR(-tx.amount);
+  }
+  if (uiStore.selectedAccountId !== 'all') {
+    if (tx.to_account === uiStore.selectedAccountId) {
+      return formatCentsToEUR(tx.amount, true);
+    }
+    if (tx.account === uiStore.selectedAccountId) {
+      return formatCentsToEUR(-tx.amount);
+    }
+  }
+  return formatCentsToEUR(tx.amount);
+}
+
+function isPositiveAmount(tx: Transaction): boolean {
+  if (tx.type === 'income') return true;
+  if (tx.type === 'transfer' && uiStore.selectedAccountId !== 'all') {
+    return tx.to_account === uiStore.selectedAccountId;
+  }
+  return false;
+}
+</script>
+
+<template>
+  <section class="fintech-card rounded-3xl p-5 sm:p-6">
+    <div class="flex items-center justify-between gap-3 mb-4">
+      <h2 class="text-base font-semibold tracking-tight text-[var(--ink-primary)]">
+        Transazioni
+      </h2>
+      <span class="tabular-nums text-xs font-medium text-[var(--ink-muted)]">
+        {{ financeStore.filteredTransactions.length }} movimenti
+      </span>
+    </div>
+
+    <div
+      v-if="financeStore.groupedTransactions.length === 0"
+      class="rounded-2xl p-6 text-center bg-[var(--surface-subtle)]"
+    >
+      <p class="text-sm font-medium text-[var(--ink-secondary)]">
+        Nessuna transazione registrata
+      </p>
+      <button
+        type="button"
+        class="tactile-btn mt-3 h-10 px-4 rounded-full bg-[#0066FF] text-white text-xs font-semibold"
+        @click="uiStore.openQuickTransaction('expense')"
+      >
+        Aggiungi movimento
+      </button>
+    </div>
+
+    <div v-else class="space-y-5">
+      <div
+        v-for="group in financeStore.groupedTransactions"
+        :key="group.dateKey"
+        class="space-y-2"
+      >
+        <div class="flex items-center justify-between px-1">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+            {{ group.label }}
+          </h3>
+          <span
+            class="tabular-nums text-xs font-semibold"
+            :class="
+              group.netCents > 0
+                ? 'text-[#0D9488]'
+                : 'text-[var(--ink-muted)]'
+            "
+          >
+            {{ formatCentsToEUR(group.netCents, group.netCents > 0) }}
+          </span>
+        </div>
+
+        <div class="divide-y divide-[var(--card-border)]">
+          <div
+            v-for="tx in group.items"
+            :key="tx.id"
+            class="min-h-[56px] py-2.5 flex items-center justify-between gap-3 group"
+          >
+            <div class="flex items-center gap-3 min-w-0">
+              <div
+                class="h-10 w-10 rounded-2xl flex items-center justify-center shrink-0"
+                :style="
+                  tx.type === 'transfer'
+                    ? { backgroundColor: 'var(--surface-subtle)', color: 'var(--ink-primary)' }
+                    : {
+                        backgroundColor: `${financeStore.categoryById.get(tx.category)?.color || '#0066FF'}1A`,
+                        color: financeStore.categoryById.get(tx.category)?.color || '#0066FF',
+                      }
+                "
+              >
+                <ArrowLeftRight v-if="tx.type === 'transfer'" class="h-4 w-4" />
+                <component
+                  :is="resolveCategoryIcon(financeStore.categoryById.get(tx.category)?.icon)"
+                  v-else
+                  class="h-4 w-4"
+                />
+              </div>
+
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-sm font-medium text-[var(--ink-primary)] truncate">
+                    {{ rowTitle(tx) }}
+                  </span>
+                  <span
+                    v-if="financeStore.pendingOutboxIds.has(tx.id)"
+                    title="In attesa di sincronizzazione offline"
+                    class="h-1.5 w-1.5 rounded-full bg-[#D97706] shrink-0"
+                  />
+                </div>
+                <div class="text-xs text-[var(--ink-muted)] truncate">
+                  {{ rowSubtitle(tx) }}
+                </div>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+              <span
+                class="tabular-nums text-sm font-semibold"
+                :class="
+                  isPositiveAmount(tx)
+                    ? 'text-[#0D9488]'
+                    : 'text-[var(--ink-primary)]'
+                "
+              >
+                {{ formattedAmount(tx) }}
+              </span>
+
+              <button
+                type="button"
+                aria-label="Elimina transazione"
+                class="tactile-btn h-8 w-8 rounded-full flex items-center justify-center text-[var(--ink-muted)] hover:text-[#E11D48] hover:bg-[#E11D48]/10 opacity-70 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                @click="financeStore.softDeleteTransaction(tx.id)"
+              >
+                <Trash2 class="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>
