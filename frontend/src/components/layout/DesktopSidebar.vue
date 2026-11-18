@@ -12,11 +12,10 @@ import {
   Wallet,
   WifiOff,
 } from 'lucide-vue-next';
+import SidebarAccountTree from '@/components/layout/SidebarAccountTree.vue';
 import { NAV_ITEMS } from '@/composables/useKeyboardShortcuts';
-import { formatCentsToEUR } from '@/domain/money';
 import { syncEngine } from '@/services/syncEngine';
 import { useAuthStore } from '@/stores/auth';
-import { useFinanceStore } from '@/stores/finance';
 import { useUiStore, type NavTab } from '@/stores/ui';
 
 defineProps<{
@@ -30,7 +29,6 @@ const emit = defineEmits<{
 }>();
 
 const authStore = useAuthStore();
-const financeStore = useFinanceStore();
 const uiStore = useUiStore();
 </script>
 
@@ -81,40 +79,7 @@ const uiStore = useUiStore();
         </button>
       </nav>
 
-      <div class="space-y-1.5">
-        <div class="px-3 text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-          Conti
-        </div>
-        <button
-          type="button"
-          class="w-full h-9 px-3 rounded-xl text-xs font-medium flex items-center justify-between transition-colors"
-          :class="
-            uiStore.selectedAccountId === 'all'
-              ? 'bg-[var(--surface-subtle)] text-[var(--ink-primary)] font-semibold'
-              : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-          "
-          @click="uiStore.selectedAccountId = 'all'"
-        >
-          <span>Tutti i conti</span>
-        </button>
-        <button
-          v-for="acc in financeStore.activeAccounts"
-          :key="acc.id"
-          type="button"
-          class="w-full h-9 px-3 rounded-xl text-xs font-medium flex items-center justify-between gap-2 transition-colors"
-          :class="
-            uiStore.selectedAccountId === acc.id
-              ? 'bg-[var(--surface-subtle)] text-[var(--ink-primary)] font-semibold'
-              : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-          "
-          @click="uiStore.selectedAccountId = acc.id"
-        >
-          <span class="truncate">{{ acc.name }}</span>
-          <span class="tabular-nums shrink-0">
-            {{ formatCentsToEUR(financeStore.accountBalancesCents.get(acc.id) ?? 0) }}
-          </span>
-        </button>
-      </div>
+      <SidebarAccountTree />
     </div>
 
     <div class="space-y-2.5 pt-4 border-t border-[var(--card-border)]">

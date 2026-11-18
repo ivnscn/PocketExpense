@@ -10,12 +10,16 @@ export interface GlassSelectOption<T extends string = string> {
   subtitle?: string;
   group?: string;
   disabled?: boolean;
+  indent?: boolean;
+  hasChildren?: boolean;
+  isCollapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 </script>
 
 <script setup lang="ts" generic="T extends string = string">
 import { computed, ref, useId } from 'vue';
-import { Check, ChevronDown } from 'lucide-vue-next';
+import { Check, ChevronDown, ChevronRight, CornerDownRight } from 'lucide-vue-next';
 import { useDropdownPosition } from '@/composables/useDropdownPosition';
 
 const props = withDefaults(
@@ -159,14 +163,12 @@ const triggerClasses = computed(() => {
         >
           {{ opt.group }}
         </div>
-        <button
-          :id="optionId(idx)"
-          type="button"
-          role="option"
-          :aria-selected="opt.value === modelValue"
-          :disabled="opt.disabled"
-          class="w-full min-h-[44px] md:min-h-[40px] px-3 py-2 rounded-xl text-left text-xs sm:text-sm flex items-center justify-between gap-2.5 transition-colors"
+        <div
+          class="min-h-[44px] md:min-h-[40px] rounded-xl flex items-center gap-1 transition-colors"
           :class="[
+            opt.indent
+              ? 'ml-3 pl-1.5 border-l-2 border-[var(--card-border)] w-[calc(100%-0.75rem)]'
+              : 'w-full',
             opt.disabled
               ? 'opacity-45 cursor-not-allowed'
               : opt.value === modelValue
@@ -176,43 +178,67 @@ const triggerClasses = computed(() => {
                   : 'text-[var(--ink-primary)] hover:bg-[var(--card-surface)]/70 dark:hover:bg-white/8',
           ]"
           @mouseenter="highlightedIndex = idx"
-          @click="selectOption(opt)"
         >
-          <span class="flex items-center gap-2.5 min-w-0">
-            <span
-              v-if="opt.icon && opt.colorDot"
-              class="h-6 w-6 rounded-lg flex items-center justify-center shrink-0"
-              :style="{ backgroundColor: `${opt.colorDot}1F`, color: opt.colorDot }"
-            >
-              <component :is="opt.icon" class="h-3.5 w-3.5 shrink-0" />
-            </span>
-            <component :is="opt.icon" v-else-if="opt.icon" class="h-4 w-4 shrink-0" />
-            <span
-              v-else-if="opt.colorDot"
-              class="h-2.5 w-2.5 rounded-full shrink-0"
-              :style="{ backgroundColor: opt.colorDot }"
-            />
-            <span class="min-w-0 flex flex-col">
-              <span class="truncate">{{ opt.label }}</span>
-              <span v-if="opt.subtitle" class="text-[10px] font-normal text-[var(--ink-muted)] truncate">
-                {{ opt.subtitle }}
+          <button
+            v-if="opt.hasChildren"
+            type="button"
+            :aria-label="opt.isCollapsed ? 'Espandi sottoconti' : 'Comprimi sottoconti'"
+            class="ml-1.5 h-6 w-6 rounded-lg flex items-center justify-center shrink-0 text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)]"
+            @click.stop="opt.onToggleCollapse?.()"
+          >
+            <ChevronRight v-if="opt.isCollapsed" class="h-3.5 w-3.5" />
+            <ChevronDown v-else class="h-3.5 w-3.5" />
+          </button>
+          <button
+            :id="optionId(idx)"
+            type="button"
+            role="option"
+            :aria-selected="opt.value === modelValue"
+            :disabled="opt.disabled"
+            class="flex-1 min-w-0 py-2 pr-3 text-left text-xs sm:text-sm flex items-center justify-between gap-2.5"
+            :class="opt.hasChildren ? 'pl-1' : 'pl-3'"
+            @click="selectOption(opt)"
+          >
+            <span class="flex items-center gap-2.5 min-w-0">
+              <CornerDownRight
+                v-if="opt.indent"
+                class="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]"
+              />
+              <span
+                v-if="opt.icon && opt.colorDot"
+                class="h-6 w-6 rounded-lg flex items-center justify-center shrink-0"
+                :style="{ backgroundColor: `${opt.colorDot}1F`, color: opt.colorDot }"
+              >
+                <component :is="opt.icon" class="h-3.5 w-3.5 shrink-0" />
+              </span>
+              <component :is="opt.icon" v-else-if="opt.icon" class="h-4 w-4 shrink-0" />
+              <span
+                v-else-if="opt.colorDot"
+                class="h-2.5 w-2.5 rounded-full shrink-0"
+                :style="{ backgroundColor: opt.colorDot }"
+              />
+              <span class="min-w-0 flex flex-col">
+                <span class="truncate">{{ opt.label }}</span>
+                <span v-if="opt.subtitle" class="text-[10px] font-normal text-[var(--ink-muted)] truncate">
+                  {{ opt.subtitle }}
+                </span>
               </span>
             </span>
-          </span>
 
-          <span class="flex items-center gap-2 shrink-0">
-            <span
-              v-if="opt.badge"
-              class="tabular-nums text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[var(--surface-subtle)] text-[var(--ink-secondary)] shrink-0"
-            >
-              {{ opt.badge }}
+            <span class="flex items-center gap-2 shrink-0">
+              <span
+                v-if="opt.badge"
+                class="tabular-nums text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[var(--surface-subtle)] text-[var(--ink-secondary)] shrink-0"
+              >
+                {{ opt.badge }}
+              </span>
+              <Check
+                v-if="opt.value === modelValue"
+                class="h-4 w-4 shrink-0 text-[#0066FF] dark:text-[#3B82F6]"
+              />
             </span>
-            <Check
-              v-if="opt.value === modelValue"
-              class="h-4 w-4 shrink-0 text-[#0066FF] dark:text-[#3B82F6]"
-            />
-          </span>
-        </button>
+          </button>
+        </div>
       </template>
     </div>
   </Teleport>

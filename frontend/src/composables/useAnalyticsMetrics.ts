@@ -1,5 +1,6 @@
 import { computed, ref, type ComputedRef, type Ref } from 'vue';
 import {
+  type AccountScope,
   type CategoryBreakdownItem,
   type ExpenseTypeBreakdownItem,
   buildDailyCashflowSeriesPure,
@@ -9,6 +10,7 @@ import {
   computeMonthStatsPure,
 } from '@/domain/analytics';
 import { formatMonthLabel } from '@/domain/recurrence';
+import { buildAccountTree } from '@/domain/taxonomy';
 import type { Account, Category, CustomTransactionType, Transaction } from '@/types/models';
 
 export type {
@@ -29,6 +31,7 @@ export function useAnalyticsMetrics(deps: {
   transactionTypeById: ComputedRef<Map<string, CustomTransactionType>>;
   selectedExpenseTypeId: Ref<string>;
   selectedAccountId: Ref<string>;
+  includeChildAccountsInView: Ref<boolean>;
   isAccountIncludedInNetWorth: (acc: Account) => boolean;
 }) {
   const accountBalancesCents = computed<Map<string, number>>(() => {
@@ -51,6 +54,38 @@ export function useAnalyticsMetrics(deps: {
     return map;
   });
 
+  const accountTree = computed(() => buildAccountTree(deps.activeAccounts.value));
+  const rootActiveAccounts = computed<Account[]>(() => accountTree.value.rootAccounts);
+  const childrenByParentId = computed<Map<string, Account[]>>(() => accountTree.value.childrenByParentId);
+
+  const accountTotalWithChildrenCents = computed<Map<string, number>>(() => {
+    const map = new Map<string, number>();
+    for (const acc of deps.accounts.value) {
+      const own = accountBalancesCents.value.get(acc.id) ?? 0;
+      const children = childrenByParentId.value.get(acc.id) ?? [];
+      const childrenSum = children.reduce(
+        (sum, child) => sum + (accountBalancesCents.value.get(child.id) ?? 0),
+        0,
+      );
+      map.set(acc.id, own + childrenSum);
+    }
+    return map;
+  });
+
+  const selectedAccountScopeIds = computed<Set<string>>(() => {
+    const selected = deps.selectedAccountId.value;
+    if (selected === 'all') return new Set();
+    const children = childrenByParentId.value.get(selected) ?? [];
+    if (deps.includeChildAccountsInView.value && children.length > 0) {
+      return new Set([selected, ...children.map((c) => c.id)]);
+    }
+    return new Set([selected]);
+  });
+
+  const effectiveAnalyticsScope = computed<AccountScope>(() =>
+    deps.selectedAccountId.value === 'all' ? 'all' : selectedAccountScopeIds.value,
+  );
+
   const totalNetWorthCents = computed<number>(() =>
     deps.activeAccounts.value.reduce(
       (sum, acc) =>
@@ -71,17 +106,21 @@ export function useAnalyticsMetrics(deps: {
     () => totalNetWorthCents.value + excludedNetWorthCents.value,
   );
 
-  const displayedBalanceCents = computed<number>(() =>
-    deps.selectedAccountId.value === 'all'
-      ? totalNetWorthCents.value
-      : (accountBalancesCents.value.get(deps.selectedAccountId.value) ?? 0),
-  );
+  const displayedBalanceCents = computed<number>(() => {
+    const selected = deps.selectedAccountId.value;
+    if (selected === 'all') return totalNetWorthCents.value;
+    const hasChildren = (childrenByParentId.value.get(selected)?.length ?? 0) > 0;
+    if (deps.includeChildAccountsInView.value && hasChildren) {
+      return accountTotalWithChildrenCents.value.get(selected) ?? 0;
+    }
+    return accountBalancesCents.value.get(selected) ?? 0;
+  });
 
   const accountFilteredTransactions = computed<Transaction[]>(() => {
-    const selected = deps.selectedAccountId.value;
-    if (selected === 'all') return deps.transactions.value;
+    if (deps.selectedAccountId.value === 'all') return deps.transactions.value;
+    const scope = selectedAccountScopeIds.value;
     return deps.transactions.value.filter(
-      (tx) => tx.account === selected || tx.to_account === selected,
+      (tx) => scope.has(tx.account) || (tx.to_account ? scope.has(tx.to_account) : false),
     );
   });
 
@@ -119,7 +158,7 @@ export function useAnalyticsMetrics(deps: {
     computeMonthStatsPure(
       currentMonthKey.value,
       accountFilteredTransactions.value,
-      deps.selectedAccountId.value,
+      effectiveAnalyticsScope.value,
     ),
   );
 
@@ -127,7 +166,7 @@ export function useAnalyticsMetrics(deps: {
     computeMonthStatsPure(
       analyticsMonthKey.value,
       filteredTransactions.value,
-      deps.selectedAccountId.value,
+      effectiveAnalyticsScope.value,
     ),
   );
 
@@ -181,20 +220,24 @@ export function useAnalyticsMetrics(deps: {
     buildMultiMonthSeriesPure(
       analyticsMonthKey.value,
       filteredTransactions.value,
-      deps.selectedAccountId.value,
+      effectiveAnalyticsScope.value,
     ),
   );
 
   const monthlyCashflowSeries = computed(() =>
-    buildDailyCashflowSeriesPure(accountFilteredTransactions.value, deps.selectedAccountId.value),
+    buildDailyCashflowSeriesPure(accountFilteredTransactions.value, effectiveAnalyticsScope.value),
   );
 
   const groupedTransactions = computed(() =>
-    buildGroupedTransactionsPure(filteredTransactions.value, deps.selectedAccountId.value),
+    buildGroupedTransactionsPure(filteredTransactions.value, effectiveAnalyticsScope.value),
   );
 
   return {
     accountBalancesCents,
+    rootActiveAccounts,
+    childrenByParentId,
+    accountTotalWithChildrenCents,
+    selectedAccountScopeIds,
     totalNetWorthCents,
     excludedNetWorthCents,
     totalAllActiveBalanceCents,

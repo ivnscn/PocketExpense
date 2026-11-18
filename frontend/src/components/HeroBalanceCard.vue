@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  CornerDownRight,
   Target,
   TrendingDown,
   TrendingUp,
@@ -17,6 +18,15 @@ import { resolveCategoryIcon } from '@/utils/icons';
 const financeStore = useFinanceStore();
 const uiStore = useUiStore();
 
+const collapsedHeroParentIds = ref<Set<string>>(new Set());
+
+function toggleHeroParentCollapse(parentId: string): void {
+  const next = new Set(collapsedHeroParentIds.value);
+  if (next.has(parentId)) next.delete(parentId);
+  else next.add(parentId);
+  collapsedHeroParentIds.value = next;
+}
+
 const heroParts = computed(() =>
   formatHeroBalance(financeStore.displayedBalanceCents),
 );
@@ -24,27 +34,79 @@ const heroParts = computed(() =>
 const monthlyDelta = computed(() => financeStore.currentMonthStats.netDeltaCents);
 const isPositiveDelta = computed(() => monthlyDelta.value >= 0);
 
-const accountOptions = computed<GlassSelectOption[]>(() => [
-  {
-    value: 'all',
-    label: 'Patrimonio netto',
-    badge: formatCentsToEUR(financeStore.totalNetWorthCents),
-    group: 'Riepilogo',
-  },
-  ...financeStore.activeAccounts.map((acc) => {
-    const accType = financeStore.resolveAccountType(acc);
-    return {
-      value: acc.id,
-      label: acc.name,
-      icon: resolveCategoryIcon(acc.icon || accType?.icon || 'landmark'),
-      colorDot: acc.color || accType?.color || '#0066FF',
-      badge: formatCentsToEUR(financeStore.accountBalancesCents.get(acc.id) ?? 0),
-      group: financeStore.isAccountIncludedInNetWorth(acc)
-        ? 'Nel patrimonio'
-        : 'Esclusi dal patrimonio',
-    };
-  }),
-]);
+const selectedAccount = computed(() =>
+  uiStore.selectedAccountId === 'all'
+    ? null
+    : financeStore.accountById.get(uiStore.selectedAccountId) ?? null,
+);
+
+const selectedAccountChildren = computed(() =>
+  selectedAccount.value
+    ? financeStore.childrenByParentId.get(selectedAccount.value.id) ?? []
+    : [],
+);
+
+const selectedParentAccount = computed(() =>
+  selectedAccount.value?.parent_account
+    ? financeStore.accountById.get(selectedAccount.value.parent_account) ?? null
+    : null,
+);
+
+const accountOptions = computed<GlassSelectOption[]>(() => {
+  const opts: GlassSelectOption[] = [
+    {
+      value: 'all',
+      label: 'Patrimonio netto',
+      badge: formatCentsToEUR(financeStore.totalNetWorthCents),
+      group: 'Riepilogo',
+    },
+  ];
+  const sortedRoots = [...financeStore.rootActiveAccounts].sort(
+    (a, b) =>
+      (financeStore.isAccountIncludedInNetWorth(a) ? 0 : 1) -
+      (financeStore.isAccountIncludedInNetWorth(b) ? 0 : 1),
+  );
+  for (const root of sortedRoots) {
+    const rootType = financeStore.resolveAccountType(root);
+    const children = financeStore.childrenByParentId.get(root.id) ?? [];
+    const hasChildren = children.length > 0;
+    const group = financeStore.isAccountIncludedInNetWorth(root)
+      ? 'Nel patrimonio'
+      : 'Esclusi dal patrimonio';
+    const ownCents = financeStore.accountBalancesCents.get(root.id) ?? 0;
+    const totalCents = financeStore.accountTotalWithChildrenCents.get(root.id) ?? ownCents;
+    opts.push({
+      value: root.id,
+      label: root.name,
+      icon: resolveCategoryIcon(root.icon || rootType?.icon || 'landmark'),
+      colorDot: root.color || rootType?.color || '#0066FF',
+      badge: formatCentsToEUR(hasChildren ? totalCents : ownCents),
+      subtitle: hasChildren ? `Disponibile: ${formatCentsToEUR(ownCents)}` : undefined,
+      group,
+      hasChildren,
+      isCollapsed: collapsedHeroParentIds.value.has(root.id),
+      onToggleCollapse: () => toggleHeroParentCollapse(root.id),
+    });
+    if (hasChildren && !collapsedHeroParentIds.value.has(root.id)) {
+      for (const child of children) {
+        const childType = financeStore.resolveAccountType(child);
+        opts.push({
+          value: child.id,
+          label: child.name,
+          icon: resolveCategoryIcon(child.icon || childType?.icon || 'piggy-bank'),
+          colorDot: child.color || childType?.color || '#059669',
+          badge: formatCentsToEUR(financeStore.accountBalancesCents.get(child.id) ?? 0),
+          subtitle: !financeStore.isAccountIncludedInNetWorth(child)
+            ? 'Escluso dal patrimonio'
+            : undefined,
+          group,
+          indent: true,
+        });
+      }
+    }
+  }
+  return opts;
+});
 
 const selectedAccountLabel = computed(() => {
   if (uiStore.selectedAccountId === 'all') {
@@ -52,7 +114,7 @@ const selectedAccountLabel = computed(() => {
       ? `Esclusi: ${formatCentsToEUR(financeStore.excludedNetWorthCents)}`
       : 'Patrimonio netto';
   }
-  return financeStore.accountById.get(uiStore.selectedAccountId)?.name ?? 'Conto';
+  return selectedAccount.value?.name ?? 'Conto';
 });
 </script>
 
@@ -81,7 +143,7 @@ const selectedAccountLabel = computed(() => {
       </div>
 
       <!-- Monthly Net Cashflow Badge -->
-      <div class="mt-3 flex items-center justify-center md:justify-start gap-2">
+      <div class="mt-3 flex flex-wrap items-center justify-center md:justify-start gap-2">
         <span
           class="tabular-nums inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold"
           :class="
@@ -94,6 +156,64 @@ const selectedAccountLabel = computed(() => {
           <TrendingDown v-else class="h-3.5 w-3.5" />
           {{ formatCentsToEUR(monthlyDelta, true) }} questo mese
         </span>
+
+        <button
+          v-if="selectedParentAccount"
+          type="button"
+          class="tactile-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--surface-subtle)] text-[11px] font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+          @click="uiStore.selectedAccountId = selectedParentAccount.id"
+        >
+          <CornerDownRight class="h-3 w-3" />
+          Pocket di {{ selectedParentAccount.name }}
+        </button>
+      </div>
+
+      <!-- Parent Rollup & Scope Toggle when a Parent Account with Pockets is selected -->
+      <div
+        v-if="selectedAccount && selectedAccountChildren.length > 0"
+        class="mt-3.5 rounded-2xl p-2.5 bg-[var(--surface-subtle)] flex flex-wrap items-center justify-between gap-2 text-left"
+      >
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums text-xs">
+          <div>
+            <span class="text-[var(--ink-muted)] font-medium">Consolidato: </span>
+            <span class="font-bold text-[var(--ink-primary)]">
+              {{ formatCentsToEUR(financeStore.accountTotalWithChildrenCents.get(selectedAccount.id) ?? 0) }}
+            </span>
+          </div>
+          <div>
+            <span class="text-[var(--ink-muted)] font-medium">Disponibile: </span>
+            <span class="font-semibold text-[var(--ink-primary)]">
+              {{ formatCentsToEUR(financeStore.accountBalancesCents.get(selectedAccount.id) ?? 0) }}
+            </span>
+          </div>
+        </div>
+
+        <div class="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)]">
+          <button
+            type="button"
+            class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors"
+            :class="
+              uiStore.includeChildAccountsInView
+                ? 'bg-[#0066FF] text-white'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+            "
+            @click="uiStore.includeChildAccountsInView = true"
+          >
+            Consolidato
+          </button>
+          <button
+            type="button"
+            class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors"
+            :class="
+              !uiStore.includeChildAccountsInView
+                ? 'bg-[#0066FF] text-white'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+            "
+            @click="uiStore.includeChildAccountsInView = false"
+          >
+            Solo conto
+          </button>
+        </div>
       </div>
     </div>
 

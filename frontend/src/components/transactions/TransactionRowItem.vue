@@ -37,8 +37,11 @@ const formattedAmount = computed(() => {
   if (tx.type === 'income') return formatCentsToEUR(tx.amount, true);
   if (tx.type === 'expense') return formatCentsToEUR(-tx.amount);
   if (uiStore.selectedAccountId !== 'all') {
-    if (tx.to_account === uiStore.selectedAccountId) return formatCentsToEUR(tx.amount, true);
-    if (tx.account === uiStore.selectedAccountId) return formatCentsToEUR(-tx.amount);
+    const scope = financeStore.selectedAccountScopeIds;
+    const fromIn = scope.has(tx.account);
+    const toIn = Boolean(tx.to_account && scope.has(tx.to_account));
+    if (toIn && !fromIn) return formatCentsToEUR(tx.amount, true);
+    if (fromIn && !toIn) return formatCentsToEUR(-tx.amount);
   }
   return formatCentsToEUR(tx.amount);
 });
@@ -46,7 +49,10 @@ const formattedAmount = computed(() => {
 const isPositive = computed(() => {
   if (props.tx.type === 'income') return true;
   if (props.tx.type === 'transfer' && uiStore.selectedAccountId !== 'all') {
-    return props.tx.to_account === uiStore.selectedAccountId;
+    const scope = financeStore.selectedAccountScopeIds;
+    const fromIn = scope.has(props.tx.account);
+    const toIn = Boolean(props.tx.to_account && scope.has(props.tx.to_account));
+    return toIn && !fromIn;
   }
   return false;
 });

@@ -10,13 +10,16 @@ const {
   uiStore,
   accountName,
   accountTypeId,
+  parentAccountId,
   accountCurrency,
   accountInitialInput,
   accountColor,
   accountIncludeInNetWorth,
   accountError,
   accountTypeOptions,
+  parentAccountOptions,
   editingAccount,
+  editingAccountHasChildren,
   closeAccountModal,
   submitAccount,
 } = useAccountForm();
@@ -25,7 +28,11 @@ const {
 <template>
   <GlassModal
     :open="uiStore.isAccountModalOpen"
-    :title="editingAccount ? 'Modifica Conto' : 'Nuovo Conto'"
+    :title="
+      editingAccount
+        ? (parentAccountId ? 'Modifica Pocket / Sottoconto' : 'Modifica Conto')
+        : (parentAccountId ? 'Nuovo Pocket / Sottoconto' : 'Nuovo Conto')
+    "
     max-width-class="md:max-w-[440px]"
     @close="closeAccountModal"
   >
@@ -35,7 +42,7 @@ const {
         <input
           v-model="accountName"
           type="text"
-          placeholder="Es. Carta Revolut, Buoni Pasto Edenred"
+          placeholder="Es. Carta Revolut, Pocket Vacanze"
           class="w-full h-11 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-sm text-[var(--ink-primary)]"
         />
       </div>
@@ -43,6 +50,21 @@ const {
       <div>
         <label class="block text-xs font-semibold text-[var(--ink-muted)] mb-1">Tipo di conto</label>
         <GlassSelect v-model="accountTypeId" :options="accountTypeOptions" aria-label="Tipo conto" />
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-[var(--ink-muted)] mb-1">
+          Conto principale (opzionale)
+        </label>
+        <GlassSelect
+          v-model="parentAccountId"
+          :options="parentAccountOptions"
+          :disabled="editingAccountHasChildren"
+          aria-label="Conto principale"
+        />
+        <p v-if="editingAccountHasChildren" class="mt-1 text-[11px] text-[var(--ink-muted)]">
+          Questo conto ha già dei pocket collegati e non può diventare un sottoconto.
+        </p>
       </div>
 
       <div class="grid grid-cols-3 gap-3">
