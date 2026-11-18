@@ -73,12 +73,12 @@ function barHeightPct(cents: number): number {
       >
         <div class="w-full flex-1 flex items-end justify-center gap-1 px-0.5">
           <div
-            class="w-1/2 max-w-[10px] rounded-t-md bg-[#0D9488]/85 transition-all duration-200"
+            class="cashflow-bar w-1/2 max-w-[10px] rounded-t-md bg-[#0D9488]/85"
             :class="hoveredIndex === idx ? 'opacity-100' : 'opacity-80 group-hover:opacity-100'"
             :style="{ height: `${barHeightPct(pt.incomeCents)}%` }"
           />
           <div
-            class="w-1/2 max-w-[10px] rounded-t-md bg-[#0066FF]/85 transition-all duration-200"
+            class="cashflow-bar w-1/2 max-w-[10px] rounded-t-md bg-[#0066FF]/85"
             :class="hoveredIndex === idx ? 'opacity-100' : 'opacity-80 group-hover:opacity-100'"
             :style="{ height: `${barHeightPct(pt.expenseCents)}%` }"
           />

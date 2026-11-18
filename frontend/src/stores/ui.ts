@@ -105,6 +105,7 @@ export const useUiStore = defineStore('ui', () => {
   const recurringModalInitialKind = ref<RecurringKind>('subscription');
   const previewReceiptTxId = ref<string | null>(null);
   const isSecurityVaultModalOpen = ref<boolean>(false);
+  const isDashboardCustomizerOpen = ref<boolean>(false);
 
   function openCustomization(tab?: CustomizationTab): void {
     if (tab) {
@@ -175,6 +176,14 @@ export const useUiStore = defineStore('ui', () => {
     isSecurityVaultModalOpen.value = false;
   }
 
+  function openDashboardCustomizer(): void {
+    isDashboardCustomizerOpen.value = true;
+  }
+
+  function closeDashboardCustomizer(): void {
+    isDashboardCustomizerOpen.value = false;
+  }
+
   function closeAllModals(): void {
     isQuickTxModalOpen.value = false;
     quickTxFromAccountId.value = null;
@@ -189,6 +198,7 @@ export const useUiStore = defineStore('ui', () => {
     editingRecurringRuleId.value = null;
     previewReceiptTxId.value = null;
     isSecurityVaultModalOpen.value = false;
+    isDashboardCustomizerOpen.value = false;
     isIpadSidebarOpen.value = false;
     isMobileSettingsSheetOpen.value = false;
   }
@@ -219,6 +229,7 @@ export const useUiStore = defineStore('ui', () => {
     recurringModalInitialKind,
     previewReceiptTxId,
     isSecurityVaultModalOpen,
+    isDashboardCustomizerOpen,
     openCustomization,
     openQuickTransaction,
     closeQuickTransaction,
@@ -230,6 +241,8 @@ export const useUiStore = defineStore('ui', () => {
     closeReceiptPreview,
     openSecurityVaultModal,
     closeSecurityVaultModal,
+    openDashboardCustomizer,
+    closeDashboardCustomizer,
     closeAllModals,
   };
 });
