@@ -142,9 +142,7 @@ const quickActions = computed(() => [
 
 function selectTransaction(tx: Transaction): void {
   uiStore.isCommandPaletteOpen = false;
-  if (tx.receipt) { uiStore.openReceiptPreview(tx.id); return; }
-  uiStore.activeTab = 'home';
-  if (tx.account) uiStore.selectedAccountId = tx.account;
+  uiStore.openTransactionDetail(tx.id);
 }
 </script>
 

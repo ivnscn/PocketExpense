@@ -55,6 +55,13 @@ export const DASHBOARD_WIDGET_CATALOG: ReadonlyArray<DashboardWidgetMeta> = [
     preferredSpan: 'compact',
   },
   {
+    id: 'recent_transactions',
+    title: 'Movimenti recenti',
+    description: 'Ultimi movimenti registrati raggruppati per giorno con filtro rapido',
+    icon: 'receipt',
+    preferredSpan: 'wide',
+  },
+  {
     id: 'cashflow_chart',
     title: 'Flusso ultimi 14 giorni',
     description: 'Andamento giornaliero di entrate e uscite degli ultimi 14 giorni',
@@ -87,13 +94,6 @@ export const DASHBOARD_WIDGET_CATALOG: ReadonlyArray<DashboardWidgetMeta> = [
     title: 'Top categorie del mese',
     description: 'Principali categorie di spesa del mese corrente con incidenza percentuale',
     icon: 'pie-chart',
-    preferredSpan: 'wide',
-  },
-  {
-    id: 'recent_transactions',
-    title: 'Movimenti recenti',
-    description: 'Ultimi movimenti registrati raggruppati per giorno con filtro rapido',
-    icon: 'receipt',
     preferredSpan: 'wide',
   },
 ];
