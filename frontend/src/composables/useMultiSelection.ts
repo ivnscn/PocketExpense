@@ -169,7 +169,7 @@ export function useMultiSelection() {
   }
 
   function handleItemContextMenu(scope: SelectionScope, id: string, event: MouseEvent): void {
-    touchLongPress.cancel();
+    touchLongPress.cancel(true);
     event.preventDefault();
     event.stopPropagation();
     openContextMenuAt(scope, id, event.clientX, event.clientY);

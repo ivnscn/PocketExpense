@@ -27,10 +27,10 @@ const {
 
 const orderedBudgetIds = computed(() => props.items.map((item) => item.budget.id));
 
-function percentColor(state: 'normal' | 'warning' | 'danger'): string {
-  if (state === 'danger') return '#E11D48';
-  if (state === 'warning') return '#D97706';
-  return '#0066FF';
+function percentColor(item: BudgetProgressItem): string {
+  if (item.thresholdState === 'danger') return '#E11D48';
+  if (item.thresholdState === 'warning') return '#D97706';
+  return item.displayColor || '#0066FF';
 }
 </script>
 
@@ -141,7 +141,7 @@ function percentColor(state: 'normal' | 'warning' | 'danger'): string {
             <div class="text-sm font-semibold text-[var(--ink-primary)]">
               {{ formatCentsToEUR(item.effectiveLimitCents) }}
             </div>
-            <div class="text-[11px] font-semibold" :style="{ color: percentColor(item.thresholdState) }">
+            <div class="text-[11px] font-semibold" :style="{ color: percentColor(item) }">
               {{ item.percent }}%
             </div>
           </div>

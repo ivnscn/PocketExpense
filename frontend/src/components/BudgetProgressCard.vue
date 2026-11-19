@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { Archive, Check, Plus } from 'lucide-vue-next';
 import { useMultiSelection } from '@/composables/useMultiSelection';
-import { useFinanceStore } from '@/stores/finance';
+import { useFinanceStore, type BudgetProgressItem } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
 import { formatCentsToEUR } from '@/utils/currency';
 import { resolveCategoryIcon } from '@/utils/icons';
@@ -33,10 +33,10 @@ const displayedBudgets = computed(() =>
 
 const orderedBudgetIds = computed(() => displayedBudgets.value.map((item) => item.budget.id));
 
-function trackBarColor(state: 'normal' | 'warning' | 'danger'): string {
-  if (state === 'danger') return '#E11D48';
-  if (state === 'warning') return '#D97706';
-  return '#0066FF';
+function trackBarColor(item: BudgetProgressItem): string {
+  if (item.thresholdState === 'danger') return '#E11D48';
+  if (item.thresholdState === 'warning') return '#D97706';
+  return item.displayColor || '#0066FF';
 }
 
 const isFullBudgetView = computed(() => uiStore.activeTab === 'budgets');
@@ -240,7 +240,7 @@ const totalsSummary = computed(() => {
             </div>
             <div
               class="text-[11px] font-semibold"
-              :style="{ color: trackBarColor(item.thresholdState) }"
+              :style="{ color: trackBarColor(item) }"
             >
               {{ item.percent }}%
             </div>
@@ -252,7 +252,7 @@ const totalsSummary = computed(() => {
             class="budget-track-fill h-full rounded-full"
             :style="{
               width: `${Math.min(100, item.percent)}%`,
-              backgroundColor: trackBarColor(item.thresholdState),
+              backgroundColor: trackBarColor(item),
             }"
           />
         </div>

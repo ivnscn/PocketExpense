@@ -1,7 +1,7 @@
 import type { SelectionScope } from '@/composables/useMultiSelection';
 
 const LONG_PRESS_MS = 440;
-const MOVE_THRESHOLD_PX = 10;
+const MOVE_THRESHOLD_PX = 14;
 
 export function createTouchLongPressController(
   onLongPress: (scope: SelectionScope, id: string, clientX: number, clientY: number) => void,
@@ -21,13 +21,16 @@ export function createTouchLongPressController(
     window.removeEventListener('scroll', handleEnd, true);
   }
 
-  function cancel(): void {
+  function cancel(suppressTouchClick = false): void {
     if (timer !== null && typeof window !== 'undefined') {
       window.clearTimeout(timer);
     }
     timer = null;
     activePointerId = null;
     detachListeners();
+    if (suppressTouchClick && lastPointerType === 'touch') {
+      suppressClickUntil = Date.now() + 650;
+    }
   }
 
   function handleMove(e: PointerEvent): void {
