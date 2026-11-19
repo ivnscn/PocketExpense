@@ -1,6 +1,6 @@
 import type { ComputedRef, Ref } from 'vue';
 import { db } from '@/db/dexie';
-import { KNOWN_PB_ACCOUNT_TYPES } from '@/domain/taxonomy';
+import { KNOWN_PB_ACCOUNT_TYPES, sanitizeParentAccountId } from '@/domain/taxonomy';
 import { pb } from '@/services/pocketbase';
 import { syncEngine } from '@/services/syncEngine';
 import type {
@@ -10,6 +10,21 @@ import type {
   SupportedCurrency,
 } from '@/types/models';
 import { generatePbId } from '@/utils/id';
+
+function buildAccountUpdatePayload(acc: Account): Record<string, unknown> {
+  return {
+    name: acc.name,
+    type: acc.type,
+    account_type: acc.account_type ?? '',
+    parent_account: acc.parent_account ?? '',
+    icon: acc.icon ?? 'landmark',
+    include_in_net_worth: acc.include_in_net_worth ?? true,
+    initial_balance: acc.initial_balance,
+    currency: acc.currency,
+    color: acc.color,
+    archived: acc.archived,
+  };
+}
 
 export function createAccountActions(deps: {
   accounts: Ref<Account[]>;
@@ -23,6 +38,7 @@ export function createAccountActions(deps: {
     name: string;
     type?: AccountType;
     accountTypeId?: string;
+    parentAccountId?: string;
     icon?: string;
     includeInNetWorth?: boolean;
     initialBalanceCents: number;
@@ -43,6 +59,7 @@ export function createAccountActions(deps: {
     const id = generatePbId();
     const nowIso = new Date().toISOString();
     const nextOrder = deps.accounts.value.reduce((max, a) => Math.max(max, a.sort_order ?? 0), 0) + 1;
+    const parentAccount = sanitizeParentAccountId(null, input.parentAccountId, deps.accounts.value);
 
     const account: Account = {
       id,
@@ -50,6 +67,7 @@ export function createAccountActions(deps: {
       name: input.name.trim().slice(0, 60),
       type: pbSelectType,
       account_type: resolvedTypeObj?.id || input.accountTypeId || '',
+      parent_account: parentAccount,
       icon: input.icon || resolvedTypeObj?.icon || 'landmark',
       include_in_net_worth:
         typeof input.includeInNetWorth === 'boolean'
@@ -72,16 +90,8 @@ export function createAccountActions(deps: {
       payload: {
         id: account.id,
         user: account.user,
-        name: account.name,
-        type: account.type,
-        account_type: account.account_type ?? '',
-        icon: account.icon ?? 'landmark',
-        include_in_net_worth: account.include_in_net_worth ?? true,
         sort_order: account.sort_order ?? nextOrder,
-        initial_balance: account.initial_balance,
-        currency: account.currency,
-        color: account.color,
-        archived: account.archived,
+        ...buildAccountUpdatePayload(account),
       },
     });
     await deps.loadFromDexie();
@@ -94,6 +104,7 @@ export function createAccountActions(deps: {
       name: string;
       type?: AccountType;
       accountTypeId?: string;
+      parentAccountId?: string;
       icon?: string;
       includeInNetWorth?: boolean;
       initialBalanceCents: number;
@@ -113,12 +124,15 @@ export function createAccountActions(deps: {
 
     const rawCode = resolvedTypeObj?.code || input.type || existing.type || 'checking';
     const pbSelectType = KNOWN_PB_ACCOUNT_TYPES.has(rawCode) ? rawCode : 'custom';
+    const rawParent = input.parentAccountId !== undefined ? input.parentAccountId : existing.parent_account;
+    const parentAccount = sanitizeParentAccountId(existing.id, rawParent, deps.accounts.value);
 
     const updated: Account = {
       ...existing,
       name: input.name.trim().slice(0, 60),
       type: pbSelectType,
       account_type: resolvedTypeObj?.id || input.accountTypeId || existing.account_type || '',
+      parent_account: parentAccount,
       icon: input.icon || resolvedTypeObj?.icon || existing.icon || 'landmark',
       include_in_net_worth:
         typeof input.includeInNetWorth === 'boolean'
@@ -136,35 +150,67 @@ export function createAccountActions(deps: {
       id: existing.id,
       collection: 'accounts',
       operation: 'update',
-      payload: {
-        name: updated.name,
-        type: updated.type,
-        account_type: updated.account_type ?? '',
-        icon: updated.icon ?? 'landmark',
-        include_in_net_worth: updated.include_in_net_worth ?? true,
-        initial_balance: updated.initial_balance,
-        currency: updated.currency,
-        color: updated.color,
-        archived: updated.archived,
-      },
+      payload: buildAccountUpdatePayload(updated),
     });
     await deps.loadFromDexie();
     return updated;
   }
 
-  async function toggleArchiveAccount(id: string): Promise<void> {
+  async function toggleArchiveAccount(
+    id: string,
+    childStrategy: 'detach' | 'archive' = 'detach',
+  ): Promise<void> {
     const existing = await db.accounts.get(id);
     if (!existing) return;
 
+    const nowIso = new Date().toISOString();
     const nextArchived = !existing.archived;
-    await db.accounts.put({ ...existing, archived: nextArchived, updated: new Date().toISOString() });
+    const userAccounts = await db.accounts.where('user').equals(existing.user).toArray();
+
+    let nextParent = existing.parent_account ?? '';
+    if (!nextArchived && nextParent) {
+      const parentAcc = userAccounts.find((a) => a.id === nextParent);
+      if (!parentAcc || parentAcc.archived || parentAcc.parent_account) {
+        nextParent = '';
+      }
+    }
+
+    const updatedSelf: Account = {
+      ...existing,
+      parent_account: nextParent,
+      archived: nextArchived,
+      updated: nowIso,
+    };
+    await db.accounts.put(updatedSelf);
     await syncEngine.enqueueMutation({
       id: existing.id,
       collection: 'accounts',
       operation: 'update',
-      payload: { archived: nextArchived },
+      payload: buildAccountUpdatePayload(updatedSelf),
     });
-    if (nextArchived && deps.selectedAccountId.value === id) {
+
+    const childAccounts = userAccounts.filter((a) => a.parent_account === id);
+    if (nextArchived && childAccounts.length > 0) {
+      for (const child of childAccounts) {
+        const updatedChild: Account =
+          childStrategy === 'archive'
+            ? { ...child, archived: true, updated: nowIso }
+            : { ...child, parent_account: '', updated: nowIso };
+        await db.accounts.put(updatedChild);
+        await syncEngine.enqueueMutation({
+          id: child.id,
+          collection: 'accounts',
+          operation: 'update',
+          payload: buildAccountUpdatePayload(updatedChild),
+        });
+      }
+    }
+
+    if (
+      nextArchived &&
+      (deps.selectedAccountId.value === id ||
+        (childStrategy === 'archive' && childAccounts.some((c) => c.id === deps.selectedAccountId.value)))
+    ) {
       deps.selectedAccountId.value = 'all';
     }
     await deps.loadFromDexie();

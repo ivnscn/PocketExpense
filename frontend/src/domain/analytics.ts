@@ -83,10 +83,21 @@ export interface UsageStats {
   totalCount: number;
 }
 
+export type AccountScope = string | ReadonlySet<string>;
+
+function isScopeAll(scope: AccountScope): boolean {
+  return scope === 'all';
+}
+
+function isAccountInScope(scope: AccountScope, accountId: string): boolean {
+  if (!accountId) return false;
+  return typeof scope === 'string' ? accountId === scope : scope.has(accountId);
+}
+
 export function computeMonthStatsPure(
   monthPrefix: string,
   txs: Transaction[],
-  selectedAccountId: string,
+  selectedScope: AccountScope,
 ) {
   let incomeCents = 0;
   let expenseCents = 0;
@@ -96,9 +107,11 @@ export function computeMonthStatsPure(
     const amt = Math.trunc(tx.amount);
     if (tx.type === 'income') incomeCents += amt;
     else if (tx.type === 'expense') expenseCents += amt;
-    else if (tx.type === 'transfer' && selectedAccountId !== 'all') {
-      if (tx.to_account === selectedAccountId) incomeCents += amt;
-      if (tx.account === selectedAccountId) expenseCents += amt;
+    else if (tx.type === 'transfer' && !isScopeAll(selectedScope)) {
+      const fromIn = isAccountInScope(selectedScope, tx.account);
+      const toIn = isAccountInScope(selectedScope, tx.to_account);
+      if (toIn && !fromIn) incomeCents += amt;
+      else if (fromIn && !toIn) expenseCents += amt;
     }
   }
 
@@ -133,7 +146,7 @@ export function computeExpenseGrouping(
 export function buildMultiMonthSeriesPure(
   anchorMonthKey: string,
   txs: Transaction[],
-  selectedAccountId: string,
+  selectedScope: AccountScope,
 ): MonthlyComparisonPoint[] {
   const [yStr, mStr] = anchorMonthKey.split('-');
   const baseYear = Number.parseInt(yStr ?? '2026', 10);
@@ -143,7 +156,7 @@ export function buildMultiMonthSeriesPure(
   for (let offset = -5; offset <= 0; offset += 1) {
     const d = new Date(baseYear, baseMonth - 1 + offset, 1);
     const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    const stats = computeMonthStatsPure(key, txs, selectedAccountId);
+    const stats = computeMonthStatsPure(key, txs, selectedScope);
     points.push({
       monthKey: key,
       shortLabel: formatMonthLabel(key, true),
@@ -159,7 +172,7 @@ export function buildMultiMonthSeriesPure(
 
 export function buildDailyCashflowSeriesPure(
   txs: Transaction[],
-  selectedAccountId: string,
+  selectedScope: AccountScope,
 ): DailyCashflowPoint[] {
   const now = new Date();
   const byDay = new Map<string, { incomeCents: number; expenseCents: number }>();
@@ -179,9 +192,11 @@ export function buildDailyCashflowSeriesPure(
     const amt = Math.trunc(tx.amount);
     if (tx.type === 'income') bucket.incomeCents += amt;
     else if (tx.type === 'expense') bucket.expenseCents += amt;
-    else if (tx.type === 'transfer' && selectedAccountId !== 'all') {
-      if (tx.to_account === selectedAccountId) bucket.incomeCents += amt;
-      if (tx.account === selectedAccountId) bucket.expenseCents += amt;
+    else if (tx.type === 'transfer' && !isScopeAll(selectedScope)) {
+      const fromIn = isAccountInScope(selectedScope, tx.account);
+      const toIn = isAccountInScope(selectedScope, tx.to_account);
+      if (toIn && !fromIn) bucket.incomeCents += amt;
+      else if (fromIn && !toIn) bucket.expenseCents += amt;
     }
   }
 
@@ -190,7 +205,7 @@ export function buildDailyCashflowSeriesPure(
 
 export function buildGroupedTransactionsPure(
   txs: Transaction[],
-  selectedAccountId: string,
+  selectedScope: AccountScope,
 ): TransactionDayGroup[] {
   const groups = new Map<string, TransactionDayGroup>();
   for (const tx of txs) {
@@ -204,9 +219,11 @@ export function buildGroupedTransactionsPure(
     const amt = Math.trunc(tx.amount);
     if (tx.type === 'income') group.netCents += amt;
     else if (tx.type === 'expense') group.netCents -= amt;
-    else if (tx.type === 'transfer' && selectedAccountId !== 'all') {
-      if (tx.to_account === selectedAccountId) group.netCents += amt;
-      if (tx.account === selectedAccountId) group.netCents -= amt;
+    else if (tx.type === 'transfer' && !isScopeAll(selectedScope)) {
+      const fromIn = isAccountInScope(selectedScope, tx.account);
+      const toIn = isAccountInScope(selectedScope, tx.to_account);
+      if (toIn && !fromIn) group.netCents += amt;
+      else if (fromIn && !toIn) group.netCents -= amt;
     }
   }
   return Array.from(groups.values()).sort((a, b) => b.dateKey.localeCompare(a.dateKey));

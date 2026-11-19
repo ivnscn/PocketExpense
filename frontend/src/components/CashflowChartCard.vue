@@ -37,12 +37,12 @@ function barHeightPct(cents: number): number {
         <h2 class="text-base font-semibold tracking-tight text-[var(--ink-primary)]">
           Flusso ultimi 14 giorni
         </h2>
-        <div v-if="activePoint" class="mt-1 flex items-center gap-3 text-xs tabular-nums">
-          <span class="text-[var(--ink-muted)] font-medium">{{ activePoint.dateKey }}</span>
-          <span class="text-[#0D9488] font-semibold">
+        <div v-if="activePoint" class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
+          <span class="text-[var(--ink-muted)] font-medium whitespace-nowrap">{{ activePoint.dateKey }}</span>
+          <span class="text-[#0D9488] font-semibold whitespace-nowrap">
             {{ formatCentsToEUR(activePoint.incomeCents, true) }}
           </span>
-          <span class="text-[var(--ink-primary)] font-semibold">
+          <span class="text-[var(--ink-primary)] font-semibold whitespace-nowrap">
             {{ formatCentsToEUR(-activePoint.expenseCents) }}
           </span>
         </div>
@@ -73,12 +73,12 @@ function barHeightPct(cents: number): number {
       >
         <div class="w-full flex-1 flex items-end justify-center gap-1 px-0.5">
           <div
-            class="w-1/2 max-w-[10px] rounded-t-md bg-[#0D9488]/85 transition-all duration-200"
+            class="cashflow-bar w-1/2 max-w-[10px] rounded-t-md bg-[#0D9488]/85"
             :class="hoveredIndex === idx ? 'opacity-100' : 'opacity-80 group-hover:opacity-100'"
             :style="{ height: `${barHeightPct(pt.incomeCents)}%` }"
           />
           <div
-            class="w-1/2 max-w-[10px] rounded-t-md bg-[#0066FF]/85 transition-all duration-200"
+            class="cashflow-bar w-1/2 max-w-[10px] rounded-t-md bg-[#0066FF]/85"
             :class="hoveredIndex === idx ? 'opacity-100' : 'opacity-80 group-hover:opacity-100'"
             :style="{ height: `${barHeightPct(pt.expenseCents)}%` }"
           />

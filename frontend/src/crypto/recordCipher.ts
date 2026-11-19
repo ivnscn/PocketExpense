@@ -55,11 +55,14 @@ export async function encryptRecordPayload(
       }
       if (!('name' in out || 'initial_balance' in out)) return out;
       const name = String(out.name ?? '');
+      const parentAccount = String(out.parent_account ?? '');
+      out.parent_account = parentAccount;
       out.encrypted_payload = await encryptString(
         JSON.stringify({
           name,
           initial_balance: Math.trunc(Number(out.initial_balance ?? 0)),
           account_type: String(out.account_type ?? ''),
+          parent_account: parentAccount,
           icon: String(out.icon ?? ''),
           include_in_net_worth:
             typeof out.include_in_net_worth === 'boolean' ? out.include_in_net_worth : true,
@@ -183,6 +186,7 @@ export async function buildServerEncryptionUpgradePayload(
       name: d.name ?? '',
       initial_balance: d.initial_balance ?? 0,
       account_type: d.account_type ?? '',
+      parent_account: d.parent_account ?? '',
       icon: d.icon ?? '',
       include_in_net_worth: d.include_in_net_worth ?? true,
     },

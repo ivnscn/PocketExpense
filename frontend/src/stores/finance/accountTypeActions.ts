@@ -122,7 +122,14 @@ export function createAccountTypeActions(deps: {
         id: acc.id,
         collection: 'accounts',
         operation: 'update',
-        payload: { name: updatedAcc.name, initial_balance: updatedAcc.initial_balance, account_type: updatedAcc.account_type ?? id, icon: updated.icon, include_in_net_worth: updated.include_in_net_worth },
+        payload: {
+          name: updatedAcc.name,
+          initial_balance: updatedAcc.initial_balance,
+          account_type: updatedAcc.account_type ?? id,
+          parent_account: updatedAcc.parent_account ?? '',
+          icon: updated.icon,
+          include_in_net_worth: updated.include_in_net_worth,
+        },
       });
     }
     await deps.loadFromDexie();
@@ -162,7 +169,15 @@ export function createAccountTypeActions(deps: {
           id: acc.id,
           collection: 'accounts',
           operation: 'update',
-          payload: { name: updatedAcc.name, type: updatedAcc.type, account_type: reassignToAccountTypeId, icon: updatedAcc.icon ?? 'landmark', include_in_net_worth: updatedAcc.include_in_net_worth ?? true, initial_balance: updatedAcc.initial_balance },
+          payload: {
+            name: updatedAcc.name,
+            type: updatedAcc.type,
+            account_type: reassignToAccountTypeId,
+            parent_account: updatedAcc.parent_account ?? '',
+            icon: updatedAcc.icon ?? 'landmark',
+            include_in_net_worth: updatedAcc.include_in_net_worth ?? true,
+            initial_balance: updatedAcc.initial_balance,
+          },
         });
       }
     }
