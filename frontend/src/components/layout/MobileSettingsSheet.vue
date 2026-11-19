@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  DatabaseBackup,
   LogOut,
   ShieldAlert,
   ShieldCheck,
@@ -76,6 +77,18 @@ const CUSTOMIZATION_ITEMS: ReadonlyArray<{
         </div>
 
         <div class="space-y-2 pt-2 border-t border-[var(--card-border)]">
+          <button
+            type="button"
+            class="tactile-btn w-full min-h-[44px] px-4 rounded-2xl bg-[var(--card-surface)] border border-[var(--card-border)] flex items-center justify-between text-xs font-semibold text-[var(--ink-primary)]"
+            @click="uiStore.openCustomization('backup_data')"
+          >
+            <span class="inline-flex items-center gap-2.5">
+              <DatabaseBackup class="h-4 w-4 text-[#0066FF] dark:text-[#3B82F6]" />
+              Backup &amp; Dati Portatili
+            </span>
+            <span class="text-[11px] font-medium text-[var(--ink-muted)]">JSON · AES-256</span>
+          </button>
+
           <button
             type="button"
             class="tactile-btn w-full min-h-[44px] px-4 rounded-2xl bg-[var(--surface-subtle)] flex items-center justify-between text-xs font-semibold text-[var(--ink-primary)]"

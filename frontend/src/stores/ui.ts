@@ -8,7 +8,8 @@ export type CustomizationTab =
   | 'categories'
   | 'account_types'
   | 'transaction_types'
-  | 'budget_types';
+  | 'budget_types'
+  | 'backup_data';
 
 const THEME_STORAGE_KEY = 'pocketexpense_theme';
 

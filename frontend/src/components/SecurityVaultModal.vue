@@ -2,6 +2,8 @@
 import { computed, ref, watch } from 'vue';
 import {
   AlertTriangle,
+  ArrowRight,
+  DatabaseBackup,
   ShieldAlert,
   ShieldCheck,
   X,
@@ -47,6 +49,11 @@ function closeIfAllowed(): void {
   if (!needsUnlock.value) {
     uiStore.closeSecurityVaultModal();
   }
+}
+
+function openBackupPortal(): void {
+  uiStore.closeSecurityVaultModal();
+  uiStore.openCustomization('backup_data');
 }
 </script>
 
@@ -188,6 +195,20 @@ function closeIfAllowed(): void {
           puoi aggiornare la passphrase usata per sbloccare il vault (es. dopo cambio password o accesso SSO) senza dover ricifrare i dati esistenti.
         </div>
         <VaultSetupUnlockForm mode="rotate" />
+        <button
+          type="button"
+          class="tactile-btn w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[var(--card-surface)] border border-[var(--card-border)] flex items-center justify-between gap-3 text-left"
+          @click="openBackupPortal()"
+        >
+          <span class="flex items-center gap-2.5 min-w-0">
+            <DatabaseBackup class="h-4 w-4 text-[#0D9488] shrink-0" />
+            <span class="min-w-0">
+              <span class="block text-xs font-semibold text-[var(--ink-primary)]">Backup &amp; Migrazione Portatile E2EE</span>
+              <span class="block text-[11px] text-[var(--ink-muted)] truncate">Esporta o ripristina workspace e ricevute tra istanze</span>
+            </span>
+          </span>
+          <ArrowRight class="h-4 w-4 text-[var(--ink-muted)] shrink-0" />
+        </button>
       </div>
 
       <RecoveryKeyExportPanel v-else-if="activeTab === 'recovery'" :is-open="isOpen && activeTab === 'recovery'" />

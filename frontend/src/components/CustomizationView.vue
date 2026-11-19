@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { Plus, Search, SlidersHorizontal, Tag, Target, Wallet, X } from 'lucide-vue-next';
+import { DatabaseBackup, Plus, Search, SlidersHorizontal, Tag, Target, Wallet, X } from 'lucide-vue-next';
+import WorkspaceBackupView from '@/components/backup/WorkspaceBackupView.vue';
 import CustomizationBudgetsTab from '@/components/customization/CustomizationBudgetsTab.vue';
 import CustomizationEntityList from '@/components/customization/CustomizationEntityList.vue';
 import DeleteGuardModal, { type DeleteGuardState } from '@/components/customization/DeleteGuardModal.vue';
@@ -28,6 +29,7 @@ const TABS: ReadonlyArray<{ id: CustomizationTab; label: string; icon: typeof Ta
   { id: 'account_types', label: 'Tipi di Conto', icon: Wallet },
   { id: 'transaction_types', label: 'Tipi di Spesa', icon: SlidersHorizontal },
   { id: 'budget_types', label: 'Tipi di Budget', icon: Target },
+  { id: 'backup_data', label: 'Backup & Dati', icon: DatabaseBackup },
 ];
 
 const filteredCategories = computed(() => {
@@ -122,7 +124,13 @@ async function requestDelete(id: string, name: string): Promise<void> {
 }
 
 const createButtonLabel = computed(() => {
-  const labels = { categories: 'Nuova categoria', account_types: 'Nuovo tipo conto', transaction_types: 'Nuovo tipo spesa', budget_types: 'Nuovo budget' };
+  const labels: Record<CustomizationTab, string> = {
+    categories: 'Nuova categoria',
+    account_types: 'Nuovo tipo conto',
+    transaction_types: 'Nuovo tipo spesa',
+    budget_types: 'Nuovo budget',
+    backup_data: '',
+  };
   return labels[uiStore.customizationTab];
 });
 </script>
@@ -138,6 +146,7 @@ const createButtonLabel = computed(() => {
           </p>
         </div>
         <button
+          v-if="uiStore.customizationTab !== 'backup_data'"
           type="button"
           class="tactile-btn h-10 px-4 rounded-full bg-[#0066FF] hover:bg-[#0057DB] dark:bg-[#3B82F6] text-white text-xs font-semibold inline-flex items-center gap-1.5"
           @click="openCreateModal()"
@@ -161,7 +170,7 @@ const createButtonLabel = computed(() => {
         </button>
       </div>
 
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div v-if="uiStore.customizationTab !== 'backup_data'" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="relative flex-1">
           <Search class="h-4 w-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
@@ -222,8 +231,10 @@ const createButtonLabel = computed(() => {
       </div>
     </section>
 
+    <WorkspaceBackupView v-if="uiStore.customizationTab === 'backup_data'" />
+
     <CustomizationBudgetsTab
-      v-if="uiStore.customizationTab === 'budget_types'"
+      v-else-if="uiStore.customizationTab === 'budget_types'"
       :items="filteredBudgets"
       :can-reorder="!searchQuery && budgetScopeFilter === 'all'"
       @move="(id, dir) => moveItem('budget_types', id, dir)"
