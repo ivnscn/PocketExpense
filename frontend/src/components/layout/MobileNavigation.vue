@@ -10,9 +10,7 @@ import {
   RefreshCw,
   Repeat,
   Search,
-  ShieldAlert,
-  ShieldCheck,
-  SlidersHorizontal,
+  Settings,
   Sun,
   Target,
   Wallet,
@@ -69,7 +67,10 @@ const RIGHT_MOBILE_TABS: ReadonlyArray<{ id: NavTab; label: string; icon: typeof
           <Wallet class="h-4 w-4" />
         </div>
         <span class="font-bold text-base tracking-tight text-[var(--ink-primary)] truncate">
-          {{ NAV_ITEMS.find((n) => n.id === uiStore.activeTab)?.label || 'PocketExpense' }}
+          {{
+            NAV_ITEMS.find((n) => n.id === uiStore.activeTab)?.label
+            || (uiStore.activeTab === 'settings' ? 'Impostazioni' : 'PocketExpense')
+          }}
         </span>
       </div>
 
@@ -107,13 +108,20 @@ const RIGHT_MOBILE_TABS: ReadonlyArray<{ id: NavTab; label: string; icon: typeof
 
         <button
           type="button"
-          aria-label="Sicurezza Zero-Knowledge E2EE"
-          class="hidden md:flex tactile-btn h-11 w-11 rounded-full bg-[var(--surface-subtle)] items-center justify-center shrink-0"
-          :class="authStore.isVaultUnlocked ? 'text-[#0D9488]' : 'text-[#D97706]'"
-          @click="uiStore.openSecurityVaultModal()"
+          aria-label="Impostazioni"
+          class="hidden md:flex relative tactile-btn h-11 w-11 rounded-full items-center justify-center shrink-0 transition-colors"
+          :class="
+            uiStore.activeTab === 'settings'
+              ? 'bg-[#0066FF] text-white shadow-xs'
+              : 'bg-[var(--surface-subtle)] text-[var(--ink-primary)]'
+          "
+          @click="uiStore.openSettings()"
         >
-          <ShieldCheck v-if="authStore.isVaultUnlocked" class="h-4 w-4" />
-          <ShieldAlert v-else class="h-4 w-4" />
+          <Settings class="h-4 w-4" />
+          <span
+            v-if="!authStore.isVaultUnlocked"
+            class="absolute top-2 right-2 h-2 w-2 rounded-full bg-[#D97706] ring-2 ring-[var(--card-surface)]"
+          />
         </button>
 
         <button
@@ -128,12 +136,20 @@ const RIGHT_MOBILE_TABS: ReadonlyArray<{ id: NavTab; label: string; icon: typeof
 
         <button
           type="button"
-          aria-label="Personalizzazione e profilo"
-          class="md:hidden tactile-btn h-11 w-11 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center shrink-0"
-          :class="uiStore.activeTab === 'settings' ? 'text-[#0066FF] dark:text-[#3B82F6]' : 'text-[var(--ink-primary)]'"
+          aria-label="Personalizza e Impostazioni"
+          class="md:hidden relative tactile-btn h-11 w-11 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center shrink-0 transition-colors"
+          :class="
+            uiStore.activeTab === 'settings' || uiStore.activeTab === 'customize'
+              ? 'text-[#0066FF] dark:text-[#3B82F6]'
+              : 'text-[var(--ink-primary)]'
+          "
           @click="uiStore.isMobileSettingsSheetOpen = true"
         >
-          <SlidersHorizontal class="h-4 w-4" />
+          <Settings class="h-4 w-4" />
+          <span
+            v-if="!authStore.isVaultUnlocked"
+            class="absolute top-2 right-2 h-2 w-2 rounded-full bg-[#D97706] ring-2 ring-[var(--card-surface)]"
+          />
         </button>
       </div>
     </div>

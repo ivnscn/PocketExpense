@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { Plus, Search, SlidersHorizontal, Tag, Target, Wallet, X } from 'lucide-vue-next';
+import { Palette, Plus, Search, SlidersHorizontal, Tag, Target, Wallet, X } from 'lucide-vue-next';
 import CustomizationBudgetsTab from '@/components/customization/CustomizationBudgetsTab.vue';
 import CustomizationEntityList from '@/components/customization/CustomizationEntityList.vue';
 import DeleteGuardModal, { type DeleteGuardState } from '@/components/customization/DeleteGuardModal.vue';
@@ -122,7 +122,12 @@ async function requestDelete(id: string, name: string): Promise<void> {
 }
 
 const createButtonLabel = computed(() => {
-  const labels = { categories: 'Nuova categoria', account_types: 'Nuovo tipo conto', transaction_types: 'Nuovo tipo spesa', budget_types: 'Nuovo budget' };
+  const labels: Record<CustomizationTab, string> = {
+    categories: 'Nuova categoria',
+    account_types: 'Nuovo tipo conto',
+    transaction_types: 'Nuovo tipo spesa',
+    budget_types: 'Nuovo budget',
+  };
   return labels[uiStore.customizationTab];
 });
 </script>
@@ -131,11 +136,16 @@ const createButtonLabel = computed(() => {
   <div class="space-y-5">
     <section class="fintech-card rounded-3xl p-5 sm:p-6 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 class="text-lg sm:text-xl font-bold tracking-tight text-[var(--ink-primary)]">Personalizzazione</h1>
-          <p class="text-xs text-[var(--ink-muted)] mt-0.5">
-            Categorie, tipi di conto, classificazioni di spesa e budget cifrati end-to-end
-          </p>
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="h-10 w-10 rounded-2xl bg-[#0066FF]/12 text-[#0066FF] dark:text-[#3B82F6] flex items-center justify-center shrink-0">
+            <Palette class="h-5 w-5" />
+          </div>
+          <div class="min-w-0">
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight text-[var(--ink-primary)]">Personalizza</h1>
+            <p class="text-xs text-[var(--ink-muted)] mt-0.5">
+              Categorie, tipi di conto, classificazioni di spesa e budget cifrati end-to-end
+            </p>
+          </div>
         </div>
         <button
           type="button"
@@ -147,12 +157,12 @@ const createButtonLabel = computed(() => {
         </button>
       </div>
 
-      <div class="flex items-center gap-1.5 p-1 rounded-2xl bg-[var(--surface-subtle)] overflow-x-auto no-scrollbar">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-[var(--surface-subtle)]">
         <button
           v-for="tab in TABS"
           :key="tab.id"
           type="button"
-          class="tactile-btn flex-1 min-w-fit h-10 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+          class="tactile-btn h-10 px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
           :class="uiStore.customizationTab === tab.id ? 'bg-[var(--card-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'"
           @click="uiStore.customizationTab = tab.id; searchQuery = ''"
         >

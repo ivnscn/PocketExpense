@@ -2,14 +2,15 @@
 import { computed, ref, watch } from 'vue';
 import {
   AlertTriangle,
-  KeyRound,
-  Lock,
-  LogOut,
+  ArrowRight,
+  DatabaseBackup,
   ShieldAlert,
   ShieldCheck,
   X,
 } from 'lucide-vue-next';
+import PersonalAccessTokensPanel from '@/components/modals/PersonalAccessTokensPanel.vue';
 import RecoveryKeyExportPanel from '@/components/modals/RecoveryKeyExportPanel.vue';
+import VaultSetupUnlockForm from '@/components/modals/VaultSetupUnlockForm.vue';
 import GlassModal from '@/components/ui/GlassModal.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useUiStore } from '@/stores/ui';
@@ -17,74 +18,75 @@ import { useUiStore } from '@/stores/ui';
 const authStore = useAuthStore();
 const uiStore = useUiStore();
 
-const unlockMode = ref<'password' | 'recovery'>('password');
-const passwordInput = ref('');
-const recoveryInput = ref('');
-const isBusy = ref(false);
-const errorMsg = ref<string | null>(null);
+const activeTab = ref<'vault' | 'recovery' | 'tokens'>('vault');
 
 const needsUnlock = computed(() => authStore.isAuthenticated && !authStore.isVaultUnlocked);
 const isOpen = computed(() => uiStore.isSecurityVaultModalOpen || needsUnlock.value);
 
-function resetLocalState(): void {
-  passwordInput.value = '';
-  recoveryInput.value = '';
-  errorMsg.value = null;
-}
+const headerTitle = computed(() => {
+  if (authStore.needsVaultSetup) return 'Configura Vault E2EE';
+  if (needsUnlock.value) return 'Sblocca Vault E2EE';
+  return 'Sicurezza & Vault E2EE';
+});
+
+const headerSubtitle = computed(() => {
+  if (authStore.needsVaultSetup) {
+    return 'Crea una passphrase locale per cifrare i dati dopo l’accesso SSO';
+  }
+  if (needsUnlock.value) {
+    return 'Inserisci passphrase del vault o Recovery Key per decifrare';
+  }
+  return 'Chiave attiva e non estraibile in IndexedDB';
+});
 
 watch(isOpen, (open) => {
-  if (!open) resetLocalState();
-  else { errorMsg.value = null; unlockMode.value = 'password'; }
+  if (open) {
+    activeTab.value = 'vault';
+  }
 });
 
 function closeIfAllowed(): void {
-  if (!needsUnlock.value) uiStore.closeSecurityVaultModal();
+  if (!needsUnlock.value) {
+    uiStore.closeSecurityVaultModal();
+  }
 }
 
-async function handleUnlock(): Promise<void> {
-  if (isBusy.value) return;
-  errorMsg.value = null;
-  isBusy.value = true;
-  try {
-    if (unlockMode.value === 'password') {
-      if (!passwordInput.value) { errorMsg.value = 'Inserisci la password del tuo account.'; return; }
-      await authStore.unlockVaultWithPassword(passwordInput.value);
-    } else {
-      if (!recoveryInput.value.trim()) { errorMsg.value = 'Inserisci la tua Recovery Key (PKEX-...).'; return; }
-      await authStore.unlockVaultWithRecoveryKey(recoveryInput.value);
-    }
-    resetLocalState();
-    uiStore.closeSecurityVaultModal();
-  } catch (err) {
-    errorMsg.value = err instanceof Error ? err.message : 'Impossibile sbloccare il vault E2EE.';
-  } finally {
-    isBusy.value = false;
-  }
+function openBackupPortal(): void {
+  uiStore.closeSecurityVaultModal();
+  uiStore.openSettings('backup');
 }
 </script>
 
 <template>
-  <GlassModal :open="isOpen" :closeable="!needsUnlock" backdrop-class="bg-black/50" @close="closeIfAllowed">
+  <GlassModal
+    :open="isOpen"
+    max-width-class="md:max-w-[540px]"
+    :closeable="!needsUnlock"
+    backdrop-class="bg-black/50"
+    @close="closeIfAllowed"
+  >
     <template #header>
       <div class="flex items-start justify-between gap-3">
         <div class="flex items-center gap-3 min-w-0">
           <div
             class="h-10 w-10 rounded-2xl flex items-center justify-center shrink-0"
-            :class="authStore.isVaultUnlocked ? 'bg-[#0D9488]/12 text-[#0D9488]' : 'bg-[#D97706]/15 text-[#D97706]'"
+            :class="
+              authStore.isVaultUnlocked
+                ? 'bg-[#0D9488]/12 text-[#0D9488]'
+                : authStore.needsVaultSetup
+                  ? 'bg-[#0066FF]/12 text-[#0066FF] dark:text-[#3B82F6]'
+                  : 'bg-[#D97706]/15 text-[#D97706]'
+            "
           >
             <ShieldCheck v-if="authStore.isVaultUnlocked" class="h-5 w-5" />
             <ShieldAlert v-else class="h-5 w-5" />
           </div>
           <div class="min-w-0">
-            <h3 class="text-base font-semibold text-[var(--ink-primary)] truncate">
-              {{ needsUnlock ? 'Sblocca Vault Zero-Knowledge' : 'Sicurezza & Crittografia E2EE' }}
+            <h3 class="text-base font-semibold text-[var(--ink-primary)] leading-tight">
+              {{ headerTitle }}
             </h3>
-            <p class="text-xs font-medium text-[var(--ink-muted)]">
-              {{
-                authStore.isVaultUnlocked
-                  ? 'Chiave attiva e non estraibile in IndexedDB'
-                  : 'Inserisci password o Recovery Key per decifrare'
-              }}
+            <p class="text-xs font-medium text-[var(--ink-muted)] leading-snug mt-0.5">
+              {{ headerSubtitle }}
             </p>
           </div>
         </div>
@@ -101,110 +103,116 @@ async function handleUnlock(): Promise<void> {
     </template>
 
     <div class="rounded-2xl p-3.5 bg-[var(--card-surface)] border border-[var(--card-border)] space-y-2">
-      <div class="flex items-center justify-between text-xs">
+      <div class="flex items-center justify-between text-xs gap-2">
         <span class="text-[var(--ink-muted)]">Stato Vault</span>
         <span
           class="px-2 py-0.5 rounded-full font-semibold"
-          :class="authStore.isVaultUnlocked ? 'bg-[#0D9488]/12 text-[#0D9488]' : 'bg-[#D97706]/15 text-[#D97706]'"
+          :class="
+            authStore.isVaultUnlocked
+              ? 'bg-[#0D9488]/12 text-[#0D9488]'
+              : authStore.needsVaultSetup
+                ? 'bg-[#0066FF]/12 text-[#0066FF] dark:text-[#3B82F6]'
+                : 'bg-[#D97706]/15 text-[#D97706]'
+          "
         >
-          {{ authStore.isVaultUnlocked ? 'Cifrato & Sbloccato' : 'Bloccato' }}
+          {{
+            authStore.isVaultUnlocked
+              ? 'Cifrato & Sbloccato'
+              : authStore.needsVaultSetup
+                ? 'Setup Richiesto'
+                : 'Bloccato'
+          }}
         </span>
       </div>
-      <div class="flex items-center justify-between text-xs">
+      <div class="flex items-center justify-between text-xs gap-2">
+        <span class="text-[var(--ink-muted)]">Metodo Identità</span>
+        <span class="font-medium text-[var(--ink-primary)]">
+          {{ authStore.authMethod === 'oidc' ? 'SSO / OIDC' : 'Email & Password' }}
+        </span>
+      </div>
+      <div class="flex items-center justify-between text-xs gap-2">
         <span class="text-[var(--ink-muted)]">Cifrario</span>
         <span class="font-medium text-[var(--ink-primary)] tabular-nums">AES-GCM 256-bit</span>
       </div>
-      <div class="flex items-center justify-between text-xs">
+      <div class="flex items-center justify-between text-xs gap-2">
         <span class="text-[var(--ink-muted)]">Derivazione Chiave</span>
         <span class="font-medium text-[var(--ink-primary)] tabular-nums">PBKDF2 SHA-256 · 600.000 iterazioni</span>
       </div>
-      <div class="flex items-center justify-between text-xs">
-        <span class="text-[var(--ink-muted)]">Protezione Browser</span>
-        <span class="font-medium text-[var(--ink-primary)]">CryptoKey non estraibile</span>
+    </div>
+
+    <template v-if="needsUnlock">
+      <div class="rounded-2xl p-3.5 bg-[#D97706]/10 border border-[#D97706]/25 flex items-start gap-2.5 text-xs text-[var(--ink-primary)]">
+        <AlertTriangle class="h-4 w-4 text-[#D97706] shrink-0 mt-0.5" />
+        <p class="leading-relaxed">
+          <template v-if="authStore.needsVaultSetup">
+            <strong class="font-semibold">Separazione Identità & Crittografia:</strong>
+            il tuo provider SSO verifica chi sei, mentre questa passphrase locale deriva la chiave Zero-Knowledge per cifrare conti e movimenti. Il server non la riceve mai.
+          </template>
+          <template v-else>
+            <strong class="font-semibold">Crittografia Zero-Knowledge:</strong>
+            importi, note, nomi di conti/categorie e ricevute sono cifrati sul tuo dispositivo. Il server non possiede la chiave di decifratura.
+          </template>
+        </p>
       </div>
-    </div>
 
-    <div class="rounded-2xl p-3.5 bg-[#D97706]/10 border border-[#D97706]/25 flex items-start gap-2.5 text-xs text-[var(--ink-primary)]">
-      <AlertTriangle class="h-4 w-4 text-[#D97706] shrink-0 mt-0.5" />
-      <p class="leading-relaxed">
-        <strong class="font-semibold">Crittografia Zero-Knowledge:</strong>
-        importi, note, nomi di conti/categorie e ricevute sono cifrati sul tuo dispositivo. Il server non riceve mai la chiave.
-        <strong class="font-semibold">
-          Se reimposti la password senza aver esportato la Recovery Key, i record cifrati precedenti non saranno più recuperabili.
-        </strong>
-      </p>
-    </div>
+      <VaultSetupUnlockForm
+        :mode="authStore.needsVaultSetup ? 'setup' : 'unlock'"
+        @success="closeIfAllowed"
+      />
+    </template>
 
-    <form v-if="needsUnlock" class="space-y-3" @submit.prevent="handleUnlock">
-      <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--surface-subtle)]">
+    <template v-else>
+      <div class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--surface-subtle)]">
         <button
           type="button"
-          class="h-9 rounded-lg text-xs font-semibold transition-colors"
-          :class="unlockMode === 'password' ? 'bg-[var(--card-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-muted)]'"
-          @click="unlockMode = 'password'; errorMsg = null"
+          class="h-9 px-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap"
+          :class="activeTab === 'vault' ? 'bg-[var(--card-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-muted)]'"
+          @click="activeTab = 'vault'"
         >
-          Password E2EE
+          Vault
         </button>
         <button
           type="button"
-          class="h-9 rounded-lg text-xs font-semibold transition-colors"
-          :class="unlockMode === 'recovery' ? 'bg-[var(--card-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-muted)]'"
-          @click="unlockMode = 'recovery'; errorMsg = null"
+          class="h-9 px-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap"
+          :class="activeTab === 'recovery' ? 'bg-[var(--card-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-muted)]'"
+          @click="activeTab = 'recovery'"
         >
           Recovery Key
         </button>
-      </div>
-
-      <div v-if="unlockMode === 'password'">
-        <label class="block text-xs font-semibold text-[var(--ink-muted)] mb-1">Password per decifrare il vault</label>
-        <div class="relative">
-          <Lock class="h-4 w-4 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            v-model="passwordInput"
-            type="password"
-            autocomplete="current-password"
-            placeholder="••••••••"
-            class="w-full h-11 pl-9 pr-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-sm text-[var(--ink-primary)]"
-          />
-        </div>
-      </div>
-
-      <div v-else>
-        <label class="block text-xs font-semibold text-[var(--ink-muted)] mb-1">Recovery Key (PKEX-...)</label>
-        <div class="relative">
-          <KeyRound class="h-4 w-4 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            v-model="recoveryInput"
-            type="text"
-            placeholder="PKEX-XXXX-XXXX-XXXX-..."
-            class="w-full h-11 pl-9 pr-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-mono text-[var(--ink-primary)]"
-          />
-        </div>
-      </div>
-
-      <p v-if="errorMsg" class="rounded-xl px-3 py-2 text-xs font-medium bg-[#E11D48]/10 text-[#E11D48]">
-        {{ errorMsg }}
-      </p>
-
-      <div class="flex items-center gap-2 pt-1">
         <button
           type="button"
-          class="tactile-btn h-11 px-4 rounded-xl bg-[var(--surface-subtle)] text-xs font-semibold text-[#E11D48] inline-flex items-center gap-1.5"
-          @click="authStore.logout()"
+          class="h-9 px-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap"
+          :class="activeTab === 'tokens' ? 'bg-[var(--card-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-muted)]'"
+          @click="activeTab = 'tokens'"
         >
-          <LogOut class="h-4 w-4" />
-          <span>Esci</span>
-        </button>
-        <button
-          type="submit"
-          :disabled="isBusy"
-          class="tactile-btn flex-1 h-11 rounded-xl bg-[#0066FF] hover:bg-[#0057DB] dark:bg-[#3B82F6] text-white text-sm font-semibold disabled:opacity-50"
-        >
-          {{ isBusy ? 'Derivazione chiave...' : 'Sblocca Vault' }}
+          Token &amp; MCP
         </button>
       </div>
-    </form>
 
-    <RecoveryKeyExportPanel v-else :is-open="isOpen" />
+      <div v-if="activeTab === 'vault'" class="space-y-3 pt-1">
+        <div class="rounded-2xl p-3 bg-[#0066FF]/8 border border-[#0066FF]/20 text-xs text-[var(--ink-primary)] leading-relaxed">
+          <strong class="font-semibold">Passphrase Vault Disaccoppiata:</strong>
+          puoi aggiornare la passphrase usata per sbloccare il vault (es. dopo cambio password o accesso SSO) senza dover ricifrare i dati esistenti.
+        </div>
+        <VaultSetupUnlockForm mode="rotate" />
+        <button
+          type="button"
+          class="tactile-btn w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[var(--card-surface)] border border-[var(--card-border)] flex items-center justify-between gap-3 text-left"
+          @click="openBackupPortal()"
+        >
+          <span class="flex items-center gap-2.5 min-w-0">
+            <DatabaseBackup class="h-4 w-4 text-[#0D9488] shrink-0" />
+            <span class="min-w-0">
+              <span class="block text-xs font-semibold text-[var(--ink-primary)]">Backup &amp; Migrazione Portatile E2EE</span>
+              <span class="block text-[11px] text-[var(--ink-muted)] truncate">Esporta o ripristina workspace e ricevute tra istanze</span>
+            </span>
+          </span>
+          <ArrowRight class="h-4 w-4 text-[var(--ink-muted)] shrink-0" />
+        </button>
+      </div>
+
+      <RecoveryKeyExportPanel v-else-if="activeTab === 'recovery'" :is-open="isOpen && activeTab === 'recovery'" />
+      <PersonalAccessTokensPanel v-else :is-open="isOpen && activeTab === 'tokens'" />
+    </template>
   </GlassModal>
 </template>

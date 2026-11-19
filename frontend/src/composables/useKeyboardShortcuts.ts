@@ -3,8 +3,8 @@ import {
   BarChart3,
   Home,
   Landmark,
+  Palette,
   Repeat,
-  SlidersHorizontal,
   Target,
 } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
@@ -17,7 +17,7 @@ export const NAV_ITEMS: ReadonlyArray<{ id: NavTab; label: string; icon: typeof 
   { id: 'analytics', label: 'Analisi', icon: BarChart3 },
   { id: 'budgets', label: 'Budget', icon: Target },
   { id: 'accounts', label: 'Conti', icon: Landmark },
-  { id: 'settings', label: 'Personalizza', icon: SlidersHorizontal },
+  { id: 'customize', label: 'Personalizza', icon: Palette },
 ];
 
 function isInputFocused(target: EventTarget | null): boolean {

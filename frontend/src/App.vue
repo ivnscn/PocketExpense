@@ -15,6 +15,7 @@ import ReceiptPreviewModal from '@/components/ReceiptPreviewModal.vue';
 import RecurringRuleModal from '@/components/RecurringRuleModal.vue';
 import RecurringView from '@/components/RecurringView.vue';
 import SecurityVaultModal from '@/components/SecurityVaultModal.vue';
+import SettingsView from '@/components/SettingsView.vue';
 import TransactionFeedCard from '@/components/TransactionFeedCard.vue';
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts';
 import { useAuthStore } from '@/stores/auth';
@@ -58,7 +59,8 @@ const { isOffline, isSyncingOrPending, syncLabel, selectNavTab } = useKeyboardSh
           <TransactionFeedCard />
         </div>
 
-        <CustomizationView v-else-if="uiStore.activeTab === 'settings'" class="max-w-5xl mx-auto" />
+        <CustomizationView v-else-if="uiStore.activeTab === 'customize'" class="max-w-5xl mx-auto" />
+        <SettingsView v-else-if="uiStore.activeTab === 'settings'" class="max-w-5xl mx-auto" />
       </main>
     </div>
 

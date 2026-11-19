@@ -3,12 +3,20 @@ import { computed, ref, watch } from 'vue';
 import type { RecurringKind, TransactionType } from '@/types/models';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
-export type NavTab = 'home' | 'recurring' | 'analytics' | 'budgets' | 'accounts' | 'settings';
+export type NavTab =
+  | 'home'
+  | 'recurring'
+  | 'analytics'
+  | 'budgets'
+  | 'accounts'
+  | 'customize'
+  | 'settings';
 export type CustomizationTab =
   | 'categories'
   | 'account_types'
   | 'transaction_types'
   | 'budget_types';
+export type SettingsTab = 'security' | 'tokens' | 'backup';
 
 const THEME_STORAGE_KEY = 'pocketexpense_theme';
 
@@ -84,6 +92,7 @@ export const useUiStore = defineStore('ui', () => {
 
   const activeTab = ref<NavTab>('home');
   const customizationTab = ref<CustomizationTab>('categories');
+  const settingsTab = ref<SettingsTab>('security');
   const selectedAccountId = ref<string>('all');
   const includeChildAccountsInView = ref<boolean>(true);
   const isIpadSidebarOpen = ref<boolean>(false);
@@ -111,9 +120,19 @@ export const useUiStore = defineStore('ui', () => {
     if (tab) {
       customizationTab.value = tab;
     }
+    activeTab.value = 'customize';
+    isIpadSidebarOpen.value = false;
+    isMobileSettingsSheetOpen.value = false;
+  }
+
+  function openSettings(tab?: SettingsTab): void {
+    if (tab) {
+      settingsTab.value = tab;
+    }
     activeTab.value = 'settings';
     isIpadSidebarOpen.value = false;
     isMobileSettingsSheetOpen.value = false;
+    isSecurityVaultModalOpen.value = false;
   }
 
   function openQuickTransaction(
@@ -169,7 +188,7 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   function openSecurityVaultModal(): void {
-    isSecurityVaultModalOpen.value = true;
+    openSettings('security');
   }
 
   function closeSecurityVaultModal(): void {
@@ -210,6 +229,7 @@ export const useUiStore = defineStore('ui', () => {
     cycleThemeMode,
     activeTab,
     customizationTab,
+    settingsTab,
     selectedAccountId,
     includeChildAccountsInView,
     isIpadSidebarOpen,
@@ -231,6 +251,7 @@ export const useUiStore = defineStore('ui', () => {
     isSecurityVaultModalOpen,
     isDashboardCustomizerOpen,
     openCustomization,
+    openSettings,
     openQuickTransaction,
     closeQuickTransaction,
     openBudgetModal,
