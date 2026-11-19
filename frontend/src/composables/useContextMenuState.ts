@@ -20,10 +20,16 @@ export function useContextMenuState(menuRef: Ref<HTMLDivElement | null>) {
     selectionCount,
     selectedTransactionsSummary,
     selectedBudgets,
+    selectedRecurringRules,
+    selectedRecurringMonthlyCents,
+    selectedCategories,
+    selectedAccountTypes,
+    selectedTransactionTypes,
     isItemSelected,
     toggleSelectItem,
     closeContextMenu,
     clearSelection,
+    openTaxonomyEditor,
     requestDeleteConfirmation,
   } = useMultiSelection();
 
@@ -47,6 +53,20 @@ export function useContextMenuState(menuRef: Ref<HTMLDivElement | null>) {
     );
   });
 
+  const targetRule = computed(() => {
+    const menu = contextMenu.value;
+    if (!menu?.open || menu.scope !== 'recurring' || menu.isBatch) return null;
+    return financeStore.recurringRuleById.get(menu.targetId) ?? null;
+  });
+
+  const selectedTaxonomyEntities = computed(() => {
+    const scope = contextMenu.value?.scope;
+    if (scope === 'categories') return selectedCategories.value;
+    if (scope === 'account_types') return selectedAccountTypes.value;
+    if (scope === 'transaction_types') return selectedTransactionTypes.value;
+    return [];
+  });
+
   const headerMeta = computed<ContextMenuHeaderMeta | null>(() => {
     const menu = contextMenu.value;
     if (!menu?.open) return null;
@@ -54,8 +74,10 @@ export function useContextMenuState(menuRef: Ref<HTMLDivElement | null>) {
       menu,
       targetTx: targetTx.value,
       targetBudgetItem: targetBudgetItem.value,
+      targetRule: targetRule.value,
       selectionCount: selectionCount.value,
       txSummary: selectedTransactionsSummary.value,
+      recurringMonthlyCents: selectedRecurringMonthlyCents.value,
       financeStore,
       uiStore,
     });
@@ -68,11 +90,15 @@ export function useContextMenuState(menuRef: Ref<HTMLDivElement | null>) {
       menu,
       selectedIds: selectedIds.value,
       selectedBudgets: selectedBudgets.value,
+      selectedRules: selectedRecurringRules.value,
+      selectedTaxonomyEntities: selectedTaxonomyEntities.value,
       targetBudgetItem: targetBudgetItem.value,
+      targetRule: targetRule.value,
       isItemSelected,
       toggleSelectItem,
       closeContextMenu,
       clearSelection,
+      openTaxonomyEditor,
       requestDeleteConfirmation,
       financeStore,
       uiStore,

@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { CalendarClock, Check, ChevronRight, Plus, Repeat } from 'lucide-vue-next';
 import { useAnimatedCents } from '@/composables/useAnimatedCents';
+import { useMultiSelection } from '@/composables/useMultiSelection';
 import { formatCentsToEUR } from '@/domain/money';
 import { diffDaysFromToday, formatShortDateLabel } from '@/domain/recurrence';
 import { useFinanceStore } from '@/stores/finance';
@@ -11,6 +12,13 @@ import { resolveCategoryIcon } from '@/utils/icons';
 
 const financeStore = useFinanceStore();
 const uiStore = useUiStore();
+const {
+  isItemSelected,
+  isItemHighlighted,
+  handleItemPointerDown,
+  handleItemClick,
+  handleItemContextMenu,
+} = useMultiSelection();
 
 const confirmingRuleId = ref<string | null>(null);
 
@@ -28,6 +36,8 @@ const upcomingRules = computed<RecurringRule[]>(() =>
     .sort((a, b) => a.next_run_date.slice(0, 10).localeCompare(b.next_run_date.slice(0, 10)))
     .slice(0, 4),
 );
+
+const orderedUpcomingIds = computed(() => upcomingRules.value.map((r) => r.id));
 
 function getCountdownInfo(rule: RecurringRule): {
   label: string;
@@ -159,11 +169,33 @@ async function confirmDueRule(ruleId: string): Promise<void> {
       <div
         v-for="rule in upcomingRules"
         :key="rule.id"
-        class="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
+        role="button"
+        tabindex="0"
+        :aria-selected="isItemSelected('recurring', rule.id)"
+        :data-selected="isItemSelected('recurring', rule.id) || undefined"
+        class="select-none cursor-pointer w-[calc(100%+0.5rem)] -mx-1 px-1.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]"
+        :class="
+          isItemHighlighted('recurring', rule.id)
+            ? 'bg-[#0066FF]/[0.08] dark:bg-[#3B82F6]/[0.15] ring-[1.5px] ring-inset ring-[#0066FF]/60 dark:ring-[#3B82F6]/70'
+            : 'hover:bg-[var(--surface-subtle)]/55 active:scale-[0.99]'
+        "
+        @pointerdown="handleItemPointerDown('recurring', rule.id, $event)"
+        @click="
+          handleItemClick(
+            'recurring',
+            rule.id,
+            $event,
+            orderedUpcomingIds,
+            () => uiStore.openRecurringModal(rule.id),
+          )
+        "
+        @contextmenu="handleItemContextMenu('recurring', rule.id, $event)"
+        @keydown.enter.self="uiStore.openRecurringModal(rule.id)"
+        @keydown.space.self.prevent="uiStore.openRecurringModal(rule.id)"
       >
         <div class="flex items-center gap-2.5 min-w-0">
           <span
-            class="h-9 w-9 rounded-xl flex items-center justify-center shrink-0"
+            class="relative h-9 w-9 rounded-xl flex items-center justify-center shrink-0"
             :style="{
               backgroundColor: `${financeStore.categoryById.get(rule.category)?.color || '#0066FF'}1A`,
               color: financeStore.categoryById.get(rule.category)?.color || '#0066FF',
@@ -173,6 +205,12 @@ async function confirmDueRule(ruleId: string): Promise<void> {
               :is="resolveCategoryIcon(financeStore.categoryById.get(rule.category)?.icon)"
               class="h-4 w-4"
             />
+            <span
+              v-if="isItemSelected('recurring', rule.id)"
+              class="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full bg-[#0066FF] dark:bg-[#3B82F6] text-white ring-2 ring-[var(--card-surface)] flex items-center justify-center shadow-xs"
+            >
+              <Check class="h-2 w-2 stroke-[3]" />
+            </span>
           </span>
 
           <div class="min-w-0">
@@ -195,7 +233,7 @@ async function confirmDueRule(ruleId: string): Promise<void> {
             type="button"
             :disabled="confirmingRuleId === rule.id"
             class="tactile-btn h-8 px-2.5 rounded-full bg-[#0066FF] text-white text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-50"
-            @click="confirmDueRule(rule.id)"
+            @click.stop="confirmDueRule(rule.id)"
           >
             <Check class="h-3 w-3" />
             <span>Conferma</span>

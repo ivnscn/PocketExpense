@@ -3,6 +3,7 @@ import type { UsageStats } from '@/composables/useAnalyticsMetrics';
 import { db } from '@/db/dexie';
 import { pb } from '@/services/pocketbase';
 import { syncEngine } from '@/services/syncEngine';
+import { setEntitiesArchived } from '@/stores/finance/accountTypeActions';
 import type {
   Budget,
   Category,
@@ -102,19 +103,13 @@ export function createCategoryActions(deps: {
     return updated;
   }
 
+  const setCategoriesArchived = (ids: string[], archived: boolean) =>
+    setEntitiesArchived(db.categories, 'categories', ids, archived, deps.loadFromDexie);
+
   async function toggleArchiveCategory(id: string): Promise<void> {
     const existing = await db.categories.get(id);
     if (!existing) return;
-
-    const nextArchived = !existing.archived;
-    await db.categories.put({ ...existing, archived: nextArchived, updated: new Date().toISOString() });
-    await syncEngine.enqueueMutation({
-      id: existing.id,
-      collection: 'categories',
-      operation: 'update',
-      payload: { archived: nextArchived },
-    });
-    await deps.loadFromDexie();
+    await setCategoriesArchived([id], !existing.archived);
   }
 
   async function reorderCategories(orderedIds: string[]): Promise<void> {
@@ -234,6 +229,7 @@ export function createCategoryActions(deps: {
   return {
     createCategory,
     updateCategory,
+    setCategoriesArchived,
     toggleArchiveCategory,
     reorderCategories,
     getCategoryUsageStats,

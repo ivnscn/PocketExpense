@@ -5,6 +5,7 @@ import { pb } from '@/services/pocketbase';
 import { syncEngine } from '@/services/syncEngine';
 import {
   reorderEntityList,
+  setEntitiesArchived,
   toggleArchiveEntity,
 } from '@/stores/finance/accountTypeActions';
 import type {
@@ -101,6 +102,8 @@ export function createTransactionTypeActions(deps: {
     return updated;
   }
 
+  const setTransactionTypesArchived = (ids: string[], archived: boolean) =>
+    setEntitiesArchived(db.transaction_types, 'transaction_types', ids, archived, deps.loadFromDexie);
   const toggleArchiveTransactionType = (id: string) =>
     toggleArchiveEntity(db.transaction_types, 'transaction_types', id, deps.loadFromDexie);
   const reorderTransactionTypes = (orderedIds: string[]) =>
@@ -202,6 +205,7 @@ export function createTransactionTypeActions(deps: {
   return {
     createTransactionType,
     updateTransactionType,
+    setTransactionTypesArchived,
     toggleArchiveTransactionType,
     reorderTransactionTypes,
     getTransactionTypeUsageStats,

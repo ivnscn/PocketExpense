@@ -3,25 +3,28 @@ import { computed, ref } from 'vue';
 import { Palette, Plus, Search, SlidersHorizontal, Tag, Target, Wallet, X } from 'lucide-vue-next';
 import CustomizationBudgetsTab from '@/components/customization/CustomizationBudgetsTab.vue';
 import CustomizationEntityList from '@/components/customization/CustomizationEntityList.vue';
-import DeleteGuardModal, { type DeleteGuardState } from '@/components/customization/DeleteGuardModal.vue';
-import TaxonomyEditorModal, { type EditorEntityKind } from '@/components/customization/TaxonomyEditorModal.vue';
+import DeleteGuardModal from '@/components/customization/DeleteGuardModal.vue';
+import TaxonomyEditorModal from '@/components/customization/TaxonomyEditorModal.vue';
+import { useMultiSelection } from '@/composables/useMultiSelection';
 import { swapOrderIds } from '@/domain/taxonomy';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore, type CustomizationTab } from '@/stores/ui';
-import type { Category, CustomAccountType, CustomTransactionType } from '@/types/models';
 
 const financeStore = useFinanceStore();
 const uiStore = useUiStore();
+const {
+  taxonomyEditorState,
+  deleteGuardState,
+  openTaxonomyEditor,
+  closeTaxonomyEditor,
+  closeDeleteGuard,
+  clearSelection,
+} = useMultiSelection();
 
 const searchQuery = ref('');
 const categoryDirectionFilter = ref<'all' | 'expense' | 'income' | 'both' | 'archived'>('all');
 const showArchivedTypes = ref(false);
 const budgetScopeFilter = ref<'all' | 'multi_category' | 'expense_type' | 'rollover' | 'archived'>('all');
-
-const isEditorOpen = ref(false);
-const editorKind = ref<EditorEntityKind>('category');
-const editingEntity = ref<Category | CustomAccountType | CustomTransactionType | null>(null);
-const deleteGuardState = ref<DeleteGuardState | null>(null);
 
 const TABS: ReadonlyArray<{ id: CustomizationTab; label: string; icon: typeof Tag }> = [
   { id: 'categories', label: 'Categorie', icon: Tag },
@@ -63,7 +66,17 @@ const filteredBudgets = computed(() => {
   });
 });
 
-const canReorderActiveList = computed(() => !searchQuery.value.trim() && !showArchivedTypes.value && categoryDirectionFilter.value !== 'archived');
+const editingEntity = computed(() => {
+  const { entityId, kind } = taxonomyEditorState.value;
+  if (!entityId) return null;
+  if (kind === 'category') return financeStore.categoryById.get(entityId) ?? null;
+  if (kind === 'account_type') return financeStore.accountTypeById.get(entityId) ?? null;
+  return financeStore.transactionTypeById.get(entityId) ?? null;
+});
+
+const canReorderActiveList = computed(
+  () => !searchQuery.value.trim() && !showArchivedTypes.value && categoryDirectionFilter.value !== 'archived',
+);
 
 async function moveItem(kind: CustomizationTab, id: string, direction: -1 | 1): Promise<void> {
   if (kind === 'categories') {
@@ -81,48 +94,19 @@ async function moveItem(kind: CustomizationTab, id: string, direction: -1 | 1): 
   }
 }
 
+function currentEntityKind() {
+  if (uiStore.customizationTab === 'categories') return 'category' as const;
+  if (uiStore.customizationTab === 'account_types') return 'account_type' as const;
+  return 'transaction_type' as const;
+}
+
 function openCreateModal(): void {
   if (uiStore.customizationTab === 'budget_types') { uiStore.openBudgetModal(null); return; }
-  editorKind.value =
-    uiStore.customizationTab === 'categories' ? 'category' : uiStore.customizationTab === 'account_types' ? 'account_type' : 'transaction_type';
-  editingEntity.value = null;
-  isEditorOpen.value = true;
+  openTaxonomyEditor(currentEntityKind(), null);
 }
 
 function openEditEntity(id: string): void {
-  if (uiStore.customizationTab === 'categories') {
-    editorKind.value = 'category';
-    editingEntity.value = financeStore.categoryById.get(id) ?? null;
-  } else if (uiStore.customizationTab === 'account_types') {
-    editorKind.value = 'account_type';
-    editingEntity.value = financeStore.accountTypeById.get(id) ?? null;
-  } else {
-    editorKind.value = 'transaction_type';
-    editingEntity.value = financeStore.transactionTypeById.get(id) ?? null;
-  }
-  if (editingEntity.value) isEditorOpen.value = true;
-}
-
-async function toggleArchiveEntity(id: string): Promise<void> {
-  if (uiStore.customizationTab === 'categories') await financeStore.toggleArchiveCategory(id);
-  else if (uiStore.customizationTab === 'account_types') await financeStore.toggleArchiveAccountType(id);
-  else await financeStore.toggleArchiveTransactionType(id);
-}
-
-async function requestDelete(id: string, name: string): Promise<void> {
-  if (uiStore.customizationTab === 'categories') {
-    const usage = financeStore.getCategoryUsageStats(id);
-    if (usage.totalCount === 0) { await financeStore.deleteCategory(id); return; }
-    deleteGuardState.value = { kind: 'category', id, name, usage };
-  } else if (uiStore.customizationTab === 'account_types') {
-    const usage = financeStore.getAccountTypeUsageStats(id);
-    if (usage.totalCount === 0) { await financeStore.deleteAccountType(id); return; }
-    deleteGuardState.value = { kind: 'account_type', id, name, usage };
-  } else {
-    const usage = financeStore.getTransactionTypeUsageStats(id);
-    if (usage.totalCount === 0) { await financeStore.deleteTransactionType(id); return; }
-    deleteGuardState.value = { kind: 'transaction_type', id, name, usage };
-  }
+  openTaxonomyEditor(currentEntityKind(), id);
 }
 
 const createButtonLabel = computed(() => {
@@ -202,7 +186,7 @@ const createButtonLabel = computed(() => {
             type="button"
             class="tactile-btn h-9 px-3 rounded-full text-xs font-semibold shrink-0 transition-colors"
             :class="categoryDirectionFilter === f.id ? 'bg-[#0066FF] text-white' : 'bg-[var(--surface-subtle)] text-[var(--ink-secondary)]'"
-            @click="categoryDirectionFilter = f.id"
+            @click="categoryDirectionFilter = f.id; clearSelection()"
           >
             {{ f.label }}
           </button>
@@ -215,7 +199,7 @@ const createButtonLabel = computed(() => {
             type="button"
             class="tactile-btn h-9 px-3.5 rounded-full text-xs font-semibold transition-colors"
             :class="showArchivedTypes === archivedFlag ? 'bg-[#0066FF] text-white' : 'bg-[var(--surface-subtle)] text-[var(--ink-secondary)]'"
-            @click="showArchivedTypes = archivedFlag"
+            @click="showArchivedTypes = archivedFlag; clearSelection()"
           >
             {{ archivedFlag ? 'Archiviati' : 'Attivi' }}
           </button>
@@ -228,7 +212,7 @@ const createButtonLabel = computed(() => {
             type="button"
             class="tactile-btn h-9 px-3 rounded-full text-xs font-semibold shrink-0 transition-colors"
             :class="budgetScopeFilter === bf.id ? 'bg-[#0066FF] text-white' : 'bg-[var(--surface-subtle)] text-[var(--ink-secondary)]'"
-            @click="budgetScopeFilter = bf.id"
+            @click="budgetScopeFilter = bf.id; clearSelection()"
           >
             {{ bf.label }}
           </button>
@@ -252,17 +236,15 @@ const createButtonLabel = computed(() => {
       :can-reorder="canReorderActiveList && (uiStore.customizationTab !== 'categories' || categoryDirectionFilter === 'all')"
       @move="(id, dir) => moveItem(uiStore.customizationTab, id, dir)"
       @edit="openEditEntity"
-      @toggle-archive="toggleArchiveEntity"
-      @delete="requestDelete"
     />
 
     <TaxonomyEditorModal
-      :open="isEditorOpen"
-      :kind="editorKind"
+      :open="taxonomyEditorState.open"
+      :kind="taxonomyEditorState.kind"
       :editing-entity="editingEntity"
-      @close="isEditorOpen = false"
+      @close="closeTaxonomyEditor()"
     />
 
-    <DeleteGuardModal :guard="deleteGuardState" @close="deleteGuardState = null" />
+    <DeleteGuardModal :guard="deleteGuardState" @close="closeDeleteGuard()" />
   </div>
 </template>

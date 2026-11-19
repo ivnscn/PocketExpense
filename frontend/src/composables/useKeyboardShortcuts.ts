@@ -47,6 +47,13 @@ export function useKeyboardShortcuts() {
     },
   );
 
+  watch(
+    () => uiStore.customizationTab,
+    () => {
+      multiSelection.clearSelection();
+    },
+  );
+
   const isOffline = computed(
     () => !financeStore.syncStatus.isOnline || financeStore.syncStatus.state === 'offline',
   );
@@ -83,6 +90,16 @@ export function useKeyboardShortcuts() {
       if (multiSelection.confirmDeleteState.value) {
         e.preventDefault();
         multiSelection.cancelDeleteConfirmation();
+        return;
+      }
+      if (multiSelection.deleteGuardState.value) {
+        e.preventDefault();
+        multiSelection.closeDeleteGuard();
+        return;
+      }
+      if (multiSelection.taxonomyEditorState.value.open) {
+        e.preventDefault();
+        multiSelection.closeTaxonomyEditor();
         return;
       }
       if (uiStore.hasAnyOpenModal) {

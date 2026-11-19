@@ -15,8 +15,13 @@ const props = defineProps<{
 
 const financeStore = useFinanceStore();
 const uiStore = useUiStore();
-const { isItemSelected, isItemHighlighted, handleItemClick, handleItemContextMenu } =
-  useMultiSelection();
+const {
+  isItemSelected,
+  isItemHighlighted,
+  handleItemPointerDown,
+  handleItemClick,
+  handleItemContextMenu,
+} = useMultiSelection();
 
 const isSelected = computed(() => isItemSelected('transactions', props.tx.id));
 const isHighlighted = computed(() => isItemHighlighted('transactions', props.tx.id));
@@ -79,6 +84,7 @@ const isPositive = computed(() => {
         ? 'bg-[#0066FF]/[0.08] dark:bg-[#3B82F6]/[0.15] ring-[1.5px] ring-inset ring-[#0066FF]/60 dark:ring-[#3B82F6]/70 shadow-[0_2px_10px_rgba(0,102,255,0.08)]'
         : 'hover:bg-[var(--surface-subtle)]/60 active:scale-[0.99]'
     "
+    @pointerdown="handleItemPointerDown('transactions', tx.id, $event)"
     @click="
       handleItemClick(
         'transactions',

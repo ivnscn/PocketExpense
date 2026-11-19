@@ -1,19 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import {
-  Archive,
-  ArchiveRestore,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Layers,
-  Pencil,
-  Plus,
-  Trash2,
-} from 'lucide-vue-next';
+import { Check, ChevronDown, ChevronUp, Layers, Plus } from 'lucide-vue-next';
 import { useMultiSelection } from '@/composables/useMultiSelection';
 import { formatCentsToEUR } from '@/domain/money';
-import { useFinanceStore, type BudgetProgressItem } from '@/stores/finance';
+import type { BudgetProgressItem } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
 import { resolveCategoryIcon } from '@/utils/icons';
 
@@ -26,17 +16,22 @@ const emit = defineEmits<{
   (e: 'move', id: string, direction: -1 | 1): void;
 }>();
 
-const financeStore = useFinanceStore();
 const uiStore = useUiStore();
 const {
   isItemSelected,
   isItemHighlighted,
+  handleItemPointerDown,
   handleItemClick,
   handleItemContextMenu,
-  requestDeleteConfirmation,
 } = useMultiSelection();
 
 const orderedBudgetIds = computed(() => props.items.map((item) => item.budget.id));
+
+function percentColor(state: 'normal' | 'warning' | 'danger'): string {
+  if (state === 'danger') return '#E11D48';
+  if (state === 'warning') return '#D97706';
+  return '#0066FF';
+}
 </script>
 
 <template>
@@ -62,14 +57,18 @@ const orderedBudgetIds = computed(() => props.items.map((item) => item.budget.id
       <div
         v-for="(item, idx) in items"
         :key="item.budget.id"
+        role="button"
+        tabindex="0"
         :aria-selected="isItemSelected('budgets', item.budget.id)"
         :data-selected="isItemSelected('budgets', item.budget.id) || undefined"
-        class="select-none py-3.5 px-2 -mx-2 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all cursor-pointer"
-        :class="
+        class="select-none cursor-pointer w-[calc(100%+1rem)] -mx-2 px-2 py-3.5 rounded-2xl flex items-center justify-between gap-3 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]"
+        :class="[
           isItemHighlighted('budgets', item.budget.id)
-            ? 'bg-[#0066FF]/[0.08] dark:bg-[#3B82F6]/[0.15] ring-[1.5px] ring-inset ring-[#0066FF]/60 dark:ring-[#3B82F6]/70'
-            : 'hover:bg-[var(--surface-subtle)]/50'
-        "
+            ? 'bg-[#0066FF]/[0.08] dark:bg-[#3B82F6]/[0.15] ring-[1.5px] ring-inset ring-[#0066FF]/60 dark:ring-[#3B82F6]/70 shadow-[0_2px_10px_rgba(0,102,255,0.08)]'
+            : 'hover:bg-[var(--surface-subtle)]/55 active:scale-[0.995]',
+          item.budget.archived && !isItemHighlighted('budgets', item.budget.id) ? 'opacity-70' : '',
+        ]"
+        @pointerdown="handleItemPointerDown('budgets', item.budget.id, $event)"
         @click="
           handleItemClick(
             'budgets',
@@ -80,6 +79,8 @@ const orderedBudgetIds = computed(() => props.items.map((item) => item.budget.id
           )
         "
         @contextmenu="handleItemContextMenu('budgets', item.budget.id, $event)"
+        @keydown.enter.self="uiStore.openBudgetModal(item.budget.id)"
+        @keydown.space.self.prevent="uiStore.openBudgetModal(item.budget.id)"
       >
         <div class="flex items-center gap-3 min-w-0">
           <div
@@ -135,8 +136,17 @@ const orderedBudgetIds = computed(() => props.items.map((item) => item.budget.id
           </div>
         </div>
 
-        <div class="flex items-center justify-end gap-1 shrink-0" @click.stop>
-          <template v-if="canReorder">
+        <div class="flex items-center gap-2 shrink-0">
+          <div class="text-right tabular-nums">
+            <div class="text-sm font-semibold text-[var(--ink-primary)]">
+              {{ formatCentsToEUR(item.effectiveLimitCents) }}
+            </div>
+            <div class="text-[11px] font-semibold" :style="{ color: percentColor(item.thresholdState) }">
+              {{ item.percent }}%
+            </div>
+          </div>
+
+          <div v-if="canReorder" class="flex items-center gap-0.5" @click.stop>
             <button
               type="button"
               aria-label="Sposta su"
@@ -155,35 +165,7 @@ const orderedBudgetIds = computed(() => props.items.map((item) => item.budget.id
             >
               <ChevronDown class="h-4 w-4" />
             </button>
-          </template>
-
-          <button
-            type="button"
-            :aria-label="item.budget.archived ? 'Ripristina budget' : 'Archivia budget'"
-            class="tactile-btn h-10 w-10 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-secondary)] hover:text-[#0066FF]"
-            @click="financeStore.toggleArchiveBudget(item.budget.id)"
-          >
-            <ArchiveRestore v-if="item.budget.archived" class="h-4 w-4" />
-            <Archive v-else class="h-4 w-4" />
-          </button>
-
-          <button
-            type="button"
-            aria-label="Modifica budget"
-            class="tactile-btn h-10 w-10 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-secondary)] hover:text-[#0066FF]"
-            @click="uiStore.openBudgetModal(item.budget.id)"
-          >
-            <Pencil class="h-4 w-4" />
-          </button>
-
-          <button
-            type="button"
-            aria-label="Elimina budget"
-            class="tactile-btn h-10 w-10 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-muted)] hover:text-[#E11D48] hover:bg-[#E11D48]/10"
-            @click="requestDeleteConfirmation('budgets', [item.budget.id])"
-          >
-            <Trash2 class="h-4 w-4" />
-          </button>
+          </div>
         </div>
       </div>
     </div>
