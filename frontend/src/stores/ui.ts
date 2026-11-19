@@ -85,22 +85,27 @@ export const useUiStore = defineStore('ui', () => {
   const activeTab = ref<NavTab>('home');
   const customizationTab = ref<CustomizationTab>('categories');
   const selectedAccountId = ref<string>('all');
+  const includeChildAccountsInView = ref<boolean>(true);
   const isIpadSidebarOpen = ref<boolean>(false);
   const isMobileSettingsSheetOpen = ref<boolean>(false);
 
   const isQuickTxModalOpen = ref<boolean>(false);
   const quickTxInitialType = ref<TransactionType>('expense');
+  const quickTxFromAccountId = ref<string | null>(null);
+  const quickTxToAccountId = ref<string | null>(null);
 
   const isCommandPaletteOpen = ref<boolean>(false);
   const isBudgetModalOpen = ref<boolean>(false);
   const editingBudgetId = ref<string | null>(null);
   const isAccountModalOpen = ref<boolean>(false);
   const editingAccountId = ref<string | null>(null);
+  const accountModalParentId = ref<string | null>(null);
   const isRecurringModalOpen = ref<boolean>(false);
   const editingRecurringRuleId = ref<string | null>(null);
   const recurringModalInitialKind = ref<RecurringKind>('subscription');
   const previewReceiptTxId = ref<string | null>(null);
   const isSecurityVaultModalOpen = ref<boolean>(false);
+  const isDashboardCustomizerOpen = ref<boolean>(false);
 
   function openCustomization(tab?: CustomizationTab): void {
     if (tab) {
@@ -111,13 +116,20 @@ export const useUiStore = defineStore('ui', () => {
     isMobileSettingsSheetOpen.value = false;
   }
 
-  function openQuickTransaction(type: TransactionType = 'expense'): void {
+  function openQuickTransaction(
+    type: TransactionType = 'expense',
+    preset?: { fromAccountId?: string; toAccountId?: string },
+  ): void {
     quickTxInitialType.value = type;
+    quickTxFromAccountId.value = preset?.fromAccountId ?? null;
+    quickTxToAccountId.value = preset?.toAccountId ?? null;
     isQuickTxModalOpen.value = true;
   }
 
   function closeQuickTransaction(): void {
     isQuickTxModalOpen.value = false;
+    quickTxFromAccountId.value = null;
+    quickTxToAccountId.value = null;
   }
 
   function openBudgetModal(budgetId: string | null = null): void {
@@ -125,8 +137,12 @@ export const useUiStore = defineStore('ui', () => {
     isBudgetModalOpen.value = true;
   }
 
-  function openAccountModal(accountId: string | null = null): void {
+  function openAccountModal(
+    accountId: string | null = null,
+    parentAccountId: string | null = null,
+  ): void {
     editingAccountId.value = accountId;
+    accountModalParentId.value = accountId ? null : parentAccountId;
     isAccountModalOpen.value = true;
   }
 
@@ -160,17 +176,29 @@ export const useUiStore = defineStore('ui', () => {
     isSecurityVaultModalOpen.value = false;
   }
 
+  function openDashboardCustomizer(): void {
+    isDashboardCustomizerOpen.value = true;
+  }
+
+  function closeDashboardCustomizer(): void {
+    isDashboardCustomizerOpen.value = false;
+  }
+
   function closeAllModals(): void {
     isQuickTxModalOpen.value = false;
+    quickTxFromAccountId.value = null;
+    quickTxToAccountId.value = null;
     isCommandPaletteOpen.value = false;
     isBudgetModalOpen.value = false;
     editingBudgetId.value = null;
     isAccountModalOpen.value = false;
     editingAccountId.value = null;
+    accountModalParentId.value = null;
     isRecurringModalOpen.value = false;
     editingRecurringRuleId.value = null;
     previewReceiptTxId.value = null;
     isSecurityVaultModalOpen.value = false;
+    isDashboardCustomizerOpen.value = false;
     isIpadSidebarOpen.value = false;
     isMobileSettingsSheetOpen.value = false;
   }
@@ -183,20 +211,25 @@ export const useUiStore = defineStore('ui', () => {
     activeTab,
     customizationTab,
     selectedAccountId,
+    includeChildAccountsInView,
     isIpadSidebarOpen,
     isMobileSettingsSheetOpen,
     isQuickTxModalOpen,
     quickTxInitialType,
+    quickTxFromAccountId,
+    quickTxToAccountId,
     isCommandPaletteOpen,
     isBudgetModalOpen,
     editingBudgetId,
     isAccountModalOpen,
     editingAccountId,
+    accountModalParentId,
     isRecurringModalOpen,
     editingRecurringRuleId,
     recurringModalInitialKind,
     previewReceiptTxId,
     isSecurityVaultModalOpen,
+    isDashboardCustomizerOpen,
     openCustomization,
     openQuickTransaction,
     closeQuickTransaction,
@@ -208,6 +241,8 @@ export const useUiStore = defineStore('ui', () => {
     closeReceiptPreview,
     openSecurityVaultModal,
     closeSecurityVaultModal,
+    openDashboardCustomizer,
+    closeDashboardCustomizer,
     closeAllModals,
   };
 });

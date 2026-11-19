@@ -4,6 +4,7 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  LayoutGrid,
   Moon,
   Paperclip,
   Repeat,
@@ -118,6 +119,17 @@ const quickActions = computed(() => [
     icon: ShieldCheck,
     iconClass: 'text-[#0D9488]',
     run: () => { uiStore.isCommandPaletteOpen = false; uiStore.openSecurityVaultModal(); },
+  },
+  {
+    id: 'home-layout',
+    label: 'Layout Home',
+    icon: LayoutGrid,
+    iconClass: 'text-[#0066FF]',
+    run: () => {
+      uiStore.isCommandPaletteOpen = false;
+      uiStore.activeTab = 'home';
+      uiStore.openDashboardCustomizer();
+    },
   },
   {
     id: 'customize',

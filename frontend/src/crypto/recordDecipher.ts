@@ -37,6 +37,11 @@ function applyDecryptedFields(
       out.name = typeof parsed.name === 'string' ? parsed.name : String(out.name ?? '');
       out.initial_balance = Math.trunc(Number(parsed.initial_balance ?? out.initial_balance ?? 0));
       if (typeof parsed.account_type === 'string' && parsed.account_type) out.account_type = parsed.account_type;
+      if (typeof parsed.parent_account === 'string') {
+        out.parent_account = parsed.parent_account;
+      } else {
+        out.parent_account = typeof out.parent_account === 'string' ? out.parent_account : '';
+      }
       if (typeof parsed.icon === 'string' && parsed.icon) out.icon = parsed.icon;
       if (typeof parsed.include_in_net_worth === 'boolean') out.include_in_net_worth = parsed.include_in_net_worth;
       break;

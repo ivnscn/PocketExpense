@@ -103,3 +103,55 @@ export function swapOrderIds(ids: string[], id: string, direction: -1 | 1): stri
   swapped[targetIdx] = tmp;
   return swapped;
 }
+
+export function hasChildAccounts(accountId: string, accounts: ReadonlyArray<Account>): boolean {
+  if (!accountId) return false;
+  return accounts.some((a) => a.parent_account === accountId);
+}
+
+/**
+ * Enforces single-level nesting (parent -> child) and rejects cycles or archived/child parents.
+ */
+export function sanitizeParentAccountId(
+  accountId: string | null | undefined,
+  candidateParentId: string | null | undefined,
+  accounts: ReadonlyArray<Account>,
+): string {
+  const candidate = (candidateParentId ?? '').trim();
+  if (!candidate || candidate === accountId) return '';
+  if (accountId && hasChildAccounts(accountId, accounts)) return '';
+
+  const parent = accounts.find((a) => a.id === candidate);
+  if (!parent || parent.archived || parent.parent_account) return '';
+  return parent.id;
+}
+
+export function buildAccountTree(accounts: ReadonlyArray<Account>): {
+  rootAccounts: Account[];
+  childrenByParentId: Map<string, Account[]>;
+} {
+  const byId = new Map<string, Account>();
+  for (const acc of accounts) byId.set(acc.id, acc);
+
+  const rootAccounts: Account[] = [];
+  const childrenByParentId = new Map<string, Account[]>();
+
+  for (const acc of accounts) {
+    const parentId = acc.parent_account ?? '';
+    const parent = parentId ? byId.get(parentId) : undefined;
+    if (parent && parent.id !== acc.id && !parent.parent_account) {
+      const list = childrenByParentId.get(parent.id) ?? [];
+      list.push(acc);
+      childrenByParentId.set(parent.id, list);
+    } else {
+      rootAccounts.push(acc);
+    }
+  }
+
+  rootAccounts.sort(sortOrderCompare);
+  for (const list of childrenByParentId.values()) {
+    list.sort(sortOrderCompare);
+  }
+
+  return { rootAccounts, childrenByParentId };
+}

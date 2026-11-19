@@ -7,6 +7,7 @@ import BudgetProgressCard from '@/components/BudgetProgressCard.vue';
 import CommandPaletteModal from '@/components/CommandPaletteModal.vue';
 import CustomizationView from '@/components/CustomizationView.vue';
 import DashboardView from '@/components/DashboardView.vue';
+import DashboardCustomizerModal from '@/components/dashboard/DashboardCustomizerModal.vue';
 import DesktopSidebar from '@/components/layout/DesktopSidebar.vue';
 import MobileNavigation from '@/components/layout/MobileNavigation.vue';
 import QuickTransactionModal from '@/components/QuickTransactionModal.vue';
@@ -67,5 +68,6 @@ const { isOffline, isSyncingOrPending, syncLabel, selectNavTab } = useKeyboardSh
     <RecurringRuleModal />
     <ReceiptPreviewModal />
     <SecurityVaultModal />
+    <DashboardCustomizerModal />
   </div>
 </template>

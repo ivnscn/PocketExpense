@@ -156,10 +156,18 @@ export const useFinanceStore = defineStore('finance', () => {
     isAccountIncludedInNetWorthFromMaps(account, accountTypeById.value, accountTypeByCode.value);
 
   const selectedAccountIdRef = toRef(uiStore, 'selectedAccountId');
+  const includeChildAccountsInViewRef = toRef(uiStore, 'includeChildAccountsInView');
 
   const analyticsMetrics = useAnalyticsMetrics({
-    accounts, activeAccounts, transactions, categoryById, transactionTypeById,
-    selectedExpenseTypeId, selectedAccountId: selectedAccountIdRef, isAccountIncludedInNetWorth,
+    accounts,
+    activeAccounts,
+    transactions,
+    categoryById,
+    transactionTypeById,
+    selectedExpenseTypeId,
+    selectedAccountId: selectedAccountIdRef,
+    includeChildAccountsInView: includeChildAccountsInViewRef,
+    isAccountIncludedInNetWorth,
   });
 
   const budgetRecurringMetrics = useBudgetRecurringMetrics({

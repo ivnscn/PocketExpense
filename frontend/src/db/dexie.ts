@@ -74,6 +74,21 @@ export class PocketExpenseDB extends Dexie {
       meta: 'key',
       vault_keys: 'userId',
     });
+
+    this.version(5).stores({
+      account_types: 'id, user, code, archived, sort_order, updated',
+      transaction_types: 'id, user, code, applies_to, archived, sort_order, updated',
+      accounts: 'id, user, type, account_type, parent_account, archived, sort_order, updated',
+      categories: 'id, user, type, parent, archived, sort_order, updated',
+      transactions:
+        'id, user, date, category, account, to_account, type, expense_type, recurring_rule, occurrence_date, deleted_at, updated',
+      budgets: 'id, user, category, scope_type, expense_type, period, archived, sort_order, updated',
+      recurring_rules:
+        'id, user, account, category, expense_type, kind, type, frequency, next_run_date, active, updated',
+      outbox: '++seq, id, collection, operation, status, createdAt',
+      meta: 'key',
+      vault_keys: 'userId',
+    });
   }
 }
 

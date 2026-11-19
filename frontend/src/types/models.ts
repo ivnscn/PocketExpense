@@ -63,6 +63,7 @@ export interface Account extends BaseRecord {
   name: string;
   type: AccountType;
   account_type?: string;
+  parent_account?: string;
   icon?: string;
   include_in_net_worth?: boolean;
   sort_order?: number;

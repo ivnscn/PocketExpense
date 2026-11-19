@@ -42,41 +42,57 @@ export function useTransactionForm(onDesktopOpen?: () => void) {
     );
   });
 
+  function buildHierarchicalAccountOptions(
+    excludeId?: string,
+    includeGroup = true,
+  ): GlassSelectOption[] {
+    const sortedRoots = [...financeStore.rootActiveAccounts].sort(
+      (a, b) =>
+        (financeStore.isAccountIncludedInNetWorth(a) ? 0 : 1) -
+        (financeStore.isAccountIncludedInNetWorth(b) ? 0 : 1),
+    );
+    const list: GlassSelectOption[] = [];
+    for (const root of sortedRoots) {
+      const group = includeGroup
+        ? financeStore.isAccountIncludedInNetWorth(root)
+          ? 'Nel patrimonio'
+          : 'Esclusi dal patrimonio'
+        : undefined;
+      if (root.id !== excludeId) {
+        const rootType = financeStore.resolveAccountType(root);
+        list.push({
+          value: root.id,
+          label: root.name,
+          icon: resolveCategoryIcon(root.icon || rootType?.icon || 'landmark'),
+          colorDot: root.color || rootType?.color || '#0066FF',
+          badge: formatCentsToEUR(financeStore.accountBalancesCents.get(root.id) ?? 0),
+          group,
+        });
+      }
+      for (const child of financeStore.childrenByParentId.get(root.id) ?? []) {
+        if (child.id === excludeId) continue;
+        const childType = financeStore.resolveAccountType(child);
+        list.push({
+          value: child.id,
+          label: child.name,
+          subtitle: `Pocket di ${root.name}`,
+          indent: root.id !== excludeId,
+          icon: resolveCategoryIcon(child.icon || childType?.icon || 'piggy-bank'),
+          colorDot: child.color || childType?.color || '#059669',
+          badge: formatCentsToEUR(financeStore.accountBalancesCents.get(child.id) ?? 0),
+          group,
+        });
+      }
+    }
+    return list;
+  }
+
   const accountOptions = computed<GlassSelectOption[]>(() =>
-    [...financeStore.activeAccounts]
-      .sort(
-        (a, b) =>
-          (financeStore.isAccountIncludedInNetWorth(a) ? 0 : 1) -
-          (financeStore.isAccountIncludedInNetWorth(b) ? 0 : 1),
-      )
-      .map((acc) => {
-        const accType = financeStore.resolveAccountType(acc);
-        return {
-          value: acc.id,
-          label: acc.name,
-          icon: resolveCategoryIcon(acc.icon || accType?.icon || 'landmark'),
-          colorDot: acc.color || accType?.color || '#0066FF',
-          badge: formatCentsToEUR(financeStore.accountBalancesCents.get(acc.id) ?? 0),
-          group: financeStore.isAccountIncludedInNetWorth(acc)
-            ? 'Nel patrimonio'
-            : 'Esclusi dal patrimonio',
-        };
-      }),
+    buildHierarchicalAccountOptions(undefined, true),
   );
 
   const toAccountOptions = computed<GlassSelectOption[]>(() =>
-    financeStore.activeAccounts
-      .filter((a) => a.id !== accountId.value)
-      .map((acc) => {
-        const accType = financeStore.resolveAccountType(acc);
-        return {
-          value: acc.id,
-          label: acc.name,
-          icon: resolveCategoryIcon(acc.icon || accType?.icon || 'landmark'),
-          colorDot: acc.color || accType?.color || '#0066FF',
-          badge: formatCentsToEUR(financeStore.accountBalancesCents.get(acc.id) ?? 0),
-        };
-      }),
+    buildHierarchicalAccountOptions(accountId.value, false),
   );
 
   const categoryOptions = computed<GlassSelectOption[]>(() =>
@@ -121,12 +137,22 @@ export function useTransactionForm(onDesktopOpen?: () => void) {
   function resetForm(): void {
     txType.value = uiStore.quickTxInitialType;
     const preferredAccount =
-      uiStore.selectedAccountId !== 'all'
-        ? uiStore.selectedAccountId
-        : financeStore.activeAccounts[0]?.id ?? '';
+      uiStore.quickTxFromAccountId && financeStore.accountById.has(uiStore.quickTxFromAccountId)
+        ? uiStore.quickTxFromAccountId
+        : uiStore.selectedAccountId !== 'all'
+          ? uiStore.selectedAccountId
+          : financeStore.activeAccounts[0]?.id ?? '';
     accountId.value = preferredAccount;
+    const presetTo =
+      uiStore.quickTxToAccountId &&
+      uiStore.quickTxToAccountId !== preferredAccount &&
+      financeStore.accountById.has(uiStore.quickTxToAccountId)
+        ? uiStore.quickTxToAccountId
+        : null;
     toAccountId.value =
-      financeStore.activeAccounts.find((a) => a.id !== preferredAccount)?.id ?? preferredAccount;
+      presetTo ??
+      financeStore.activeAccounts.find((a) => a.id !== preferredAccount)?.id ??
+      preferredAccount;
     categoryId.value = availableCategories.value[0]?.id ?? '';
     expenseTypeId.value = '';
     note.value = '';

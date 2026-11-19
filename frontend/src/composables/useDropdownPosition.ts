@@ -24,7 +24,7 @@ export function useDropdownPosition<T extends { disabled?: boolean }>(deps: {
     top: '0px',
     left: '0px',
     width: '200px',
-    maxHeight: '264px',
+    maxHeight: '340px',
   });
 
   const findFirstEnabled = (): number => deps.options.value.findIndex((o) => !o.disabled);
@@ -40,28 +40,46 @@ export function useDropdownPosition<T extends { disabled?: boolean }>(deps: {
     if (!trigger || typeof window === 'undefined') return;
 
     const rect = trigger.getBoundingClientRect();
-    const estimatedHeight = Math.min(Math.max(deps.options.value.length, 1) * 44 + 16, 264);
+    const estimatedHeight = Math.min(Math.max(deps.options.value.length, 1) * 46 + 20, 340);
     const spaceBelow = window.innerHeight - rect.bottom - 12;
     const spaceAbove = rect.top - 12;
     const openUpward = spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
 
-    const maxAllowedWidth = Math.max(120, window.innerWidth - 16);
-    const width = Math.min(Math.max(rect.width, deps.minPopoverWidth.value), maxAllowedWidth);
-    const left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8));
+    const maxAllowedWidth = Math.min(420, Math.max(120, window.innerWidth - 32));
+    let naturalWidth = 0;
+    const popoverEl = deps.popoverRef.value;
+    if (popoverEl) {
+      popoverEl.style.width = 'max-content';
+      naturalWidth = Math.ceil(popoverEl.scrollWidth) + 2;
+    }
+
+    const width = Math.min(
+      Math.max(rect.width, deps.minPopoverWidth.value, naturalWidth),
+      maxAllowedWidth,
+    );
+    const edgeMargin = window.innerWidth < 640 ? 16 : 8;
+    const left = Math.min(
+      Math.max(edgeMargin, rect.left),
+      Math.max(edgeMargin, window.innerWidth - width - edgeMargin),
+    );
+    const widthPx = `${Math.round(width)}px`;
+    if (popoverEl) {
+      popoverEl.style.width = widthPx;
+    }
 
     if (openUpward) {
       popoverPosition.value = {
         bottom: `${Math.round(window.innerHeight - rect.top + 6)}px`,
         left: `${Math.round(left)}px`,
-        width: `${Math.round(width)}px`,
-        maxHeight: `${Math.round(Math.min(264, Math.max(120, spaceAbove - 6)))}px`,
+        width: widthPx,
+        maxHeight: `${Math.round(Math.min(340, Math.max(120, spaceAbove - 6)))}px`,
       };
     } else {
       popoverPosition.value = {
         top: `${Math.round(rect.bottom + 6)}px`,
         left: `${Math.round(left)}px`,
-        width: `${Math.round(width)}px`,
-        maxHeight: `${Math.round(Math.min(264, Math.max(120, spaceBelow - 6)))}px`,
+        width: widthPx,
+        maxHeight: `${Math.round(Math.min(340, Math.max(120, spaceBelow - 6)))}px`,
       };
     }
   }
