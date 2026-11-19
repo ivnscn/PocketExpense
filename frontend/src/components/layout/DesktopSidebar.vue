@@ -6,8 +6,7 @@ import {
   Plus,
   RefreshCw,
   Search,
-  ShieldAlert,
-  ShieldCheck,
+  Settings,
   Sun,
   Wallet,
   WifiOff,
@@ -117,14 +116,21 @@ const uiStore = useUiStore();
         <div class="shrink-0 flex items-center gap-0.5">
           <button
             type="button"
-            aria-label="Sicurezza Zero-Knowledge E2EE"
-            title="Sicurezza Zero-Knowledge (E2EE)"
-            class="tactile-btn h-7 w-7 rounded-lg shrink-0 flex items-center justify-center hover:bg-[var(--surface-subtle)]"
-            :class="authStore.isVaultUnlocked ? 'text-[#0D9488]' : 'text-[#D97706]'"
-            @click="uiStore.openSecurityVaultModal()"
+            aria-label="Impostazioni"
+            title="Impostazioni"
+            class="tactile-btn relative h-7 w-7 rounded-lg shrink-0 flex items-center justify-center transition-colors"
+            :class="
+              uiStore.activeTab === 'settings'
+                ? 'bg-[#0066FF] text-white shadow-xs'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)]'
+            "
+            @click="uiStore.openSettings()"
           >
-            <ShieldCheck v-if="authStore.isVaultUnlocked" class="h-4 w-4" />
-            <ShieldAlert v-else class="h-4 w-4" />
+            <Settings class="h-4 w-4" />
+            <span
+              v-if="!authStore.isVaultUnlocked"
+              class="absolute top-0.5 right-0.5 h-2 w-2 rounded-full bg-[#D97706] ring-2 ring-[var(--card-surface)]"
+            />
           </button>
           <button
             type="button"
@@ -185,12 +191,23 @@ const uiStore = useUiStore();
         <div class="space-y-2 border-t border-[var(--card-border)] pt-3">
           <button
             type="button"
-            class="w-full min-h-[44px] px-3.5 rounded-xl text-sm font-medium text-[var(--ink-secondary)] flex items-center gap-3 hover:bg-[var(--surface-subtle)]"
-            @click="uiStore.isIpadSidebarOpen = false; uiStore.openSecurityVaultModal()"
+            class="tactile-btn w-full min-h-[44px] px-3.5 rounded-xl text-sm font-medium flex items-center justify-between gap-3 transition-colors"
+            :class="
+              uiStore.activeTab === 'settings'
+                ? 'bg-[#0066FF] text-white'
+                : 'text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]'
+            "
+            @click="uiStore.openSettings()"
           >
-            <ShieldCheck v-if="authStore.isVaultUnlocked" class="h-4 w-4 text-[#0D9488]" />
-            <ShieldAlert v-else class="h-4 w-4 text-[#D97706]" />
-            <span>Sicurezza E2EE</span>
+            <span class="inline-flex items-center gap-3">
+              <Settings class="h-4 w-4 shrink-0" />
+              <span>Impostazioni</span>
+            </span>
+            <span
+              v-if="!authStore.isVaultUnlocked"
+              class="h-2 w-2 rounded-full bg-[#D97706] shrink-0"
+              aria-label="Vault bloccato"
+            />
           </button>
           <button
             type="button"

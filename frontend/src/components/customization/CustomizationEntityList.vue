@@ -107,7 +107,7 @@ const emptyLabel = computed(() => {
       <div
         v-for="(row, idx) in rows"
         :key="row.id"
-        class="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3"
+        class="py-3 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3"
       >
         <div class="flex items-center gap-3 min-w-0">
           <div
@@ -133,7 +133,7 @@ const emptyLabel = computed(() => {
           </div>
         </div>
 
-        <div class="flex items-center gap-1 shrink-0">
+        <div class="flex items-center justify-end gap-1 shrink-0">
           <template v-if="canReorder">
             <button
               type="button"

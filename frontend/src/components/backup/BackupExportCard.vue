@@ -141,7 +141,7 @@ async function handleExport(): Promise<void> {
       <button
         type="button"
         class="tactile-btn h-9 px-3 rounded-xl bg-[#D97706] text-white text-xs font-semibold shrink-0"
-        @click="uiStore.openSecurityVaultModal()"
+        @click="uiStore.openSettings('security')"
       >
         Sblocca
       </button>

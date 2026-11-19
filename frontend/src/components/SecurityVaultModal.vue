@@ -53,7 +53,7 @@ function closeIfAllowed(): void {
 
 function openBackupPortal(): void {
   uiStore.closeSecurityVaultModal();
-  uiStore.openCustomization('backup_data');
+  uiStore.openSettings('backup');
 }
 </script>
 
