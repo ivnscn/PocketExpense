@@ -8,6 +8,31 @@ import { syncEngine } from '@/services/syncEngine';
 import type { Account, CustomAccountType } from '@/types/models';
 import { generatePbId } from '@/utils/id';
 
+export async function setEntitiesArchived<T extends { archived?: boolean; updated: string }>(
+  table: Table<T, string>,
+  collection: 'categories' | 'account_types' | 'transaction_types',
+  ids: string[],
+  archived: boolean,
+  loadFromDexie: () => Promise<void>,
+): Promise<number> {
+  const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+  if (uniqueIds.length === 0) return 0;
+
+  const nowIso = new Date().toISOString();
+  let updatedCount = 0;
+
+  for (const id of uniqueIds) {
+    const existing = await table.get(id);
+    if (!existing || Boolean(existing.archived) === archived) continue;
+    await table.put({ ...existing, archived, updated: nowIso });
+    await syncEngine.enqueueMutation({ id, collection, operation: 'update', payload: { archived } });
+    updatedCount += 1;
+  }
+
+  if (updatedCount > 0) await loadFromDexie();
+  return updatedCount;
+}
+
 export async function toggleArchiveEntity<T extends { archived: boolean; updated: string }>(
   table: Table<T, string>,
   collection: 'account_types' | 'transaction_types',
@@ -16,10 +41,7 @@ export async function toggleArchiveEntity<T extends { archived: boolean; updated
 ): Promise<void> {
   const existing = await table.get(id);
   if (!existing) return;
-  const nextArchived = !existing.archived;
-  await table.put({ ...existing, archived: nextArchived, updated: new Date().toISOString() });
-  await syncEngine.enqueueMutation({ id, collection, operation: 'update', payload: { archived: nextArchived } });
-  await loadFromDexie();
+  await setEntitiesArchived(table, collection, [id], !existing.archived, loadFromDexie);
 }
 
 export async function reorderEntityList<T extends { sort_order: number; updated: string }>(
@@ -136,6 +158,8 @@ export function createAccountTypeActions(deps: {
     return updated;
   }
 
+  const setAccountTypesArchived = (ids: string[], archived: boolean) =>
+    setEntitiesArchived(db.account_types, 'account_types', ids, archived, deps.loadFromDexie);
   const toggleArchiveAccountType = (id: string) =>
     toggleArchiveEntity(db.account_types, 'account_types', id, deps.loadFromDexie);
   const reorderAccountTypes = (orderedIds: string[]) =>
@@ -189,6 +213,7 @@ export function createAccountTypeActions(deps: {
   return {
     createAccountType,
     updateAccountType,
+    setAccountTypesArchived,
     toggleArchiveAccountType,
     reorderAccountTypes,
     getAccountTypeUsageStats,

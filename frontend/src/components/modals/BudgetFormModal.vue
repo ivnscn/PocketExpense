@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, Trash2 } from 'lucide-vue-next';
+import { Archive, ArchiveRestore, Check, Trash2 } from 'lucide-vue-next';
 import GlassModal from '@/components/ui/GlassModal.vue';
 import GlassSelect from '@/components/ui/GlassSelect.vue';
 import {
@@ -26,9 +26,11 @@ const {
   budgetCategoryOptions,
   budgetExpenseTypeOptions,
   editingBudget,
+  isEditingArchived,
   toggleMultiCategory,
   closeBudgetModal,
   submitBudget,
+  handleToggleArchiveEditingBudget,
   handleDeleteEditingBudget,
 } = useBudgetForm();
 </script>
@@ -156,19 +158,29 @@ const {
 
       <p v-if="budgetError" class="text-xs font-medium text-[#E11D48]">{{ budgetError }}</p>
 
-      <div class="flex items-center gap-2 pt-1">
-        <button
-          v-if="editingBudget"
-          type="button"
-          class="tactile-btn h-11 px-4 rounded-xl bg-[#E11D48]/10 text-[#E11D48] text-sm font-semibold inline-flex items-center justify-center gap-1.5"
-          @click="handleDeleteEditingBudget"
-        >
-          <Trash2 class="h-4 w-4" />
-          Elimina
-        </button>
+      <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-1">
+        <template v-if="editingBudget">
+          <button
+            type="button"
+            class="tactile-btn h-11 px-3.5 rounded-xl bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+            @click="handleToggleArchiveEditingBudget"
+          >
+            <ArchiveRestore v-if="isEditingArchived" class="h-4 w-4 text-[#0D9488]" />
+            <Archive v-else class="h-4 w-4" />
+            <span>{{ isEditingArchived ? 'Ripristina' : 'Archivia' }}</span>
+          </button>
+          <button
+            type="button"
+            class="tactile-btn h-11 px-3.5 rounded-xl bg-[#E11D48]/10 text-[#E11D48] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+            @click="handleDeleteEditingBudget"
+          >
+            <Trash2 class="h-4 w-4" />
+            <span>Elimina</span>
+          </button>
+        </template>
         <button
           type="submit"
-          class="tactile-btn flex-1 h-11 rounded-xl bg-[#0066FF] text-white text-sm font-semibold"
+          class="tactile-btn flex-1 min-w-[140px] h-11 rounded-xl bg-[#0066FF] hover:bg-[#0057DB] dark:bg-[#3B82F6] text-white text-sm font-semibold"
         >
           {{ editingBudget ? 'Aggiorna budget' : 'Salva budget' }}
         </button>

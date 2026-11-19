@@ -19,6 +19,8 @@ import SettingsView from '@/components/SettingsView.vue';
 import TransactionFeedCard from '@/components/TransactionFeedCard.vue';
 import TransactionsView from '@/components/TransactionsView.vue';
 import TransactionDetailModal from '@/components/transactions/TransactionDetailModal.vue';
+import FloatingBatchActionBar from '@/components/ui/FloatingBatchActionBar.vue';
+import LiquidContextMenu from '@/components/ui/LiquidContextMenu.vue';
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts';
 import { useAuthStore } from '@/stores/auth';
 import { useUiStore } from '@/stores/ui';
@@ -75,5 +77,7 @@ const { isOffline, isSyncingOrPending, syncLabel, selectNavTab } = useKeyboardSh
     <ReceiptPreviewModal />
     <SecurityVaultModal />
     <DashboardCustomizerModal />
+    <FloatingBatchActionBar />
+    <LiquidContextMenu />
   </div>
 </template>

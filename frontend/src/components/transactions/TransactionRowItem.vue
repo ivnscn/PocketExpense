@@ -1,16 +1,30 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { ArrowLeftRight, Paperclip, Repeat } from 'lucide-vue-next';
+import { ArrowLeftRight, Check, Paperclip, Repeat } from 'lucide-vue-next';
+import { useMultiSelection } from '@/composables/useMultiSelection';
 import { formatCentsToEUR, formatForeignCents } from '@/domain/money';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
 import type { Transaction } from '@/types/models';
 import { resolveCategoryIcon } from '@/utils/icons';
 
-const props = defineProps<{ tx: Transaction }>();
+const props = defineProps<{
+  tx: Transaction;
+  orderedIds?: ReadonlyArray<string>;
+}>();
 
 const financeStore = useFinanceStore();
 const uiStore = useUiStore();
+const {
+  isItemSelected,
+  isItemHighlighted,
+  handleItemPointerDown,
+  handleItemClick,
+  handleItemContextMenu,
+} = useMultiSelection();
+
+const isSelected = computed(() => isItemSelected('transactions', props.tx.id));
+const isHighlighted = computed(() => isItemHighlighted('transactions', props.tx.id));
 
 const category = computed(() => financeStore.categoryById.get(props.tx.category));
 const expenseType = computed(() =>
@@ -62,12 +76,29 @@ const isPositive = computed(() => {
 <template>
   <button
     type="button"
-    class="w-full min-h-[56px] py-2.5 px-1 flex items-center justify-between gap-3 text-left transition-colors rounded-xl hover:bg-[var(--surface-subtle)]/60 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]"
-    @click="uiStore.openTransactionDetail(tx.id)"
+    :aria-selected="isSelected"
+    :data-selected="isSelected || undefined"
+    class="select-none w-[calc(100%+0.5rem)] -mx-1 min-h-[56px] py-2.5 px-2 flex items-center justify-between gap-3 text-left transition-all rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]"
+    :class="
+      isHighlighted
+        ? 'bg-[#0066FF]/[0.08] dark:bg-[#3B82F6]/[0.15] ring-[1.5px] ring-inset ring-[#0066FF]/60 dark:ring-[#3B82F6]/70 shadow-[0_2px_10px_rgba(0,102,255,0.08)]'
+        : 'hover:bg-[var(--surface-subtle)]/60 active:scale-[0.99]'
+    "
+    @pointerdown="handleItemPointerDown('transactions', tx.id, $event)"
+    @click="
+      handleItemClick(
+        'transactions',
+        tx.id,
+        $event,
+        orderedIds ?? [tx.id],
+        () => uiStore.openTransactionDetail(tx.id),
+      )
+    "
+    @contextmenu="handleItemContextMenu('transactions', tx.id, $event)"
   >
     <div class="flex items-center gap-3 min-w-0 flex-1">
       <div
-        class="h-10 w-10 rounded-2xl flex items-center justify-center shrink-0"
+        class="relative h-10 w-10 rounded-2xl flex items-center justify-center shrink-0"
         :style="
           tx.type === 'transfer'
             ? { backgroundColor: 'var(--surface-subtle)', color: 'var(--ink-primary)' }
@@ -76,6 +107,12 @@ const isPositive = computed(() => {
       >
         <ArrowLeftRight v-if="tx.type === 'transfer'" class="h-4 w-4" />
         <component :is="resolveCategoryIcon(category?.icon)" v-else class="h-4 w-4" />
+        <span
+          v-if="isSelected"
+          class="absolute -bottom-0.5 -right-0.5 h-4 w-4 rounded-full bg-[#0066FF] dark:bg-[#3B82F6] text-white ring-2 ring-[var(--card-surface)] flex items-center justify-center shadow-xs"
+        >
+          <Check class="h-2.5 w-2.5 stroke-[3]" />
+        </span>
       </div>
 
       <div class="min-w-0 flex-1">

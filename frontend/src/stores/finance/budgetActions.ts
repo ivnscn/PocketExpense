@@ -115,12 +115,67 @@ export function createBudgetActions(deps: {
     await deps.loadFromDexie();
   }
 
-  async function deleteBudget(id: string): Promise<void> {
-    if (!(await db.budgets.get(id))) return;
-    await db.budgets.delete(id);
-    await syncEngine.enqueueMutation({ id, collection: 'budgets', operation: 'delete', payload: {} });
-    await deps.loadFromDexie();
+  async function setBudgetsArchived(ids: string[], archived: boolean): Promise<number> {
+    const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+    if (uniqueIds.length === 0) return 0;
+
+    const nowIso = new Date().toISOString();
+    let updatedCount = 0;
+
+    for (const budgetId of uniqueIds) {
+      const existing = await db.budgets.get(budgetId);
+      if (!existing || Boolean(existing.archived) === archived) continue;
+      await db.budgets.put({ ...existing, archived, updated: nowIso });
+      await syncEngine.enqueueMutation({
+        id: budgetId,
+        collection: 'budgets',
+        operation: 'update',
+        payload: { archived },
+      });
+      updatedCount += 1;
+    }
+
+    if (updatedCount > 0) await deps.loadFromDexie();
+    return updatedCount;
   }
 
-  return { upsertBudget, reorderBudgets, deleteBudget };
+  async function toggleArchiveBudget(id: string): Promise<void> {
+    const existing = await db.budgets.get(id);
+    if (!existing) return;
+    await setBudgetsArchived([id], !existing.archived);
+  }
+
+  async function deleteBudgets(ids: string[]): Promise<number> {
+    const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+    if (uniqueIds.length === 0) return 0;
+
+    let deletedCount = 0;
+    for (const budgetId of uniqueIds) {
+      if (!(await db.budgets.get(budgetId))) continue;
+      await db.budgets.delete(budgetId);
+      await syncEngine.enqueueMutation({
+        id: budgetId,
+        collection: 'budgets',
+        operation: 'delete',
+        payload: {},
+      });
+      deletedCount += 1;
+    }
+
+    if (deletedCount > 0) await deps.loadFromDexie();
+    return deletedCount;
+  }
+
+  async function deleteBudget(id: string): Promise<void> {
+    await deleteBudgets([id]);
+  }
+
+  return {
+    upsertBudget,
+    reorderBudgets,
+    setBudgetsArchived,
+    toggleArchiveBudget,
+    deleteBudgets,
+    deleteBudget,
+  };
 }

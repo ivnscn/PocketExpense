@@ -101,6 +101,7 @@ export const useUiStore = defineStore('ui', () => {
   const isMobileSettingsSheetOpen = ref<boolean>(false);
 
   const isQuickTxModalOpen = ref<boolean>(false);
+  const editingTransactionId = ref<string | null>(null);
   const quickTxInitialType = ref<TransactionType>('expense');
   const quickTxFromAccountId = ref<string | null>(null);
   const quickTxToAccountId = ref<string | null>(null);
@@ -118,6 +119,21 @@ export const useUiStore = defineStore('ui', () => {
   const inspectedTransactionId = ref<string | null>(null);
   const isSecurityVaultModalOpen = ref<boolean>(false);
   const isDashboardCustomizerOpen = ref<boolean>(false);
+
+  const hasAnyOpenModal = computed<boolean>(
+    () =>
+      isQuickTxModalOpen.value ||
+      isCommandPaletteOpen.value ||
+      isBudgetModalOpen.value ||
+      isAccountModalOpen.value ||
+      isRecurringModalOpen.value ||
+      Boolean(previewReceiptTxId.value) ||
+      Boolean(inspectedTransactionId.value) ||
+      isSecurityVaultModalOpen.value ||
+      isDashboardCustomizerOpen.value ||
+      isIpadSidebarOpen.value ||
+      isMobileSettingsSheetOpen.value,
+  );
 
   function openAllTransactions(fromTab?: NavTab): void {
     previousTab.value = fromTab ?? (activeTab.value !== 'transactions' ? activeTab.value : 'home');
@@ -152,14 +168,24 @@ export const useUiStore = defineStore('ui', () => {
     type: TransactionType = 'expense',
     preset?: { fromAccountId?: string; toAccountId?: string },
   ): void {
+    editingTransactionId.value = null;
     quickTxInitialType.value = type;
     quickTxFromAccountId.value = preset?.fromAccountId ?? null;
     quickTxToAccountId.value = preset?.toAccountId ?? null;
     isQuickTxModalOpen.value = true;
   }
 
+  function openEditTransaction(txId: string): void {
+    inspectedTransactionId.value = null;
+    editingTransactionId.value = txId;
+    quickTxFromAccountId.value = null;
+    quickTxToAccountId.value = null;
+    isQuickTxModalOpen.value = true;
+  }
+
   function closeQuickTransaction(): void {
     isQuickTxModalOpen.value = false;
+    editingTransactionId.value = null;
     quickTxFromAccountId.value = null;
     quickTxToAccountId.value = null;
   }
@@ -195,6 +221,7 @@ export const useUiStore = defineStore('ui', () => {
 
   function closeAllModals(): void {
     isQuickTxModalOpen.value = false;
+    editingTransactionId.value = null;
     quickTxFromAccountId.value = null;
     quickTxToAccountId.value = null;
     isCommandPaletteOpen.value = false;
@@ -217,13 +244,14 @@ export const useUiStore = defineStore('ui', () => {
     themeMode, isDark, setThemeMode, cycleThemeMode,
     activeTab, previousTab, customizationTab, settingsTab, selectedAccountId, includeChildAccountsInView,
     isIpadSidebarOpen, isMobileSettingsSheetOpen,
-    isQuickTxModalOpen, quickTxInitialType, quickTxFromAccountId, quickTxToAccountId,
+    isQuickTxModalOpen, editingTransactionId, quickTxInitialType, quickTxFromAccountId, quickTxToAccountId,
     isCommandPaletteOpen, isBudgetModalOpen, editingBudgetId,
     isAccountModalOpen, editingAccountId, accountModalParentId,
     isRecurringModalOpen, editingRecurringRuleId, recurringModalInitialKind,
     previewReceiptTxId, inspectedTransactionId, isSecurityVaultModalOpen, isDashboardCustomizerOpen,
+    hasAnyOpenModal,
     openAllTransactions, closeAllTransactions, openTransactionDetail, closeTransactionDetail,
-    openCustomization, openSettings, openQuickTransaction, closeQuickTransaction,
+    openCustomization, openSettings, openQuickTransaction, openEditTransaction, closeQuickTransaction,
     openBudgetModal, openAccountModal, openRecurringModal, closeRecurringModal,
     openReceiptPreview, closeReceiptPreview, openSecurityVaultModal, closeSecurityVaultModal,
     openDashboardCustomizer, closeDashboardCustomizer, closeAllModals,

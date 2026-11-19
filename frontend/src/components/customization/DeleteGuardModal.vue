@@ -1,18 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { AlertTriangle } from 'lucide-vue-next';
-import type { EditorEntityKind } from '@/components/customization/TaxonomyEditorModal.vue';
 import GlassModal from '@/components/ui/GlassModal.vue';
 import GlassSelect, { type GlassSelectOption } from '@/components/ui/GlassSelect.vue';
-import { useFinanceStore, type UsageStats } from '@/stores/finance';
+import type { DeleteGuardState } from '@/composables/useMultiSelection';
+import { useFinanceStore } from '@/stores/finance';
 import { resolveCategoryIcon } from '@/utils/icons';
 
-export interface DeleteGuardState {
-  kind: EditorEntityKind;
-  id: string;
-  name: string;
-  usage: UsageStats;
-}
+export type { DeleteGuardState };
 
 const props = defineProps<{
   guard: DeleteGuardState | null;

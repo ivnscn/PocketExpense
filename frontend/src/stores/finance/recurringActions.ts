@@ -102,35 +102,82 @@ export function createRecurringActions(deps: { loadFromDexie: () => Promise<void
     return updated;
   }
 
+  async function duplicateRecurringRule(id: string): Promise<RecurringRule | null> {
+    const existing = await db.recurring_rules.get(id);
+    if (!existing) return null;
+
+    return createRecurringRule({
+      account: existing.account,
+      category: existing.category,
+      expenseType: existing.expense_type ?? '',
+      name: existing.name,
+      kind: existing.kind,
+      type: existing.type,
+      originalAmountCents: existing.original_amount,
+      originalCurrency: existing.original_currency,
+      exchangeRateMicros: existing.exchange_rate_micros,
+      frequency: existing.frequency,
+      billingDay: existing.billing_day,
+      nextRunDateYmd: existing.next_run_date.slice(0, 10),
+      active: existing.active,
+      autoPost: existing.auto_post,
+      note: existing.note,
+    });
+  }
+
+  async function setRecurringRulesActive(ids: string[], active: boolean): Promise<number> {
+    const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+    if (uniqueIds.length === 0) return 0;
+
+    const nowIso = new Date().toISOString();
+    let updatedCount = 0;
+
+    for (const ruleId of uniqueIds) {
+      const existing = await db.recurring_rules.get(ruleId);
+      if (!existing || existing.active === active) continue;
+      await db.recurring_rules.put({ ...existing, active, updated: nowIso });
+      await syncEngine.enqueueMutation({
+        id: ruleId,
+        collection: 'recurring_rules',
+        operation: 'update',
+        payload: { active },
+      });
+      updatedCount += 1;
+    }
+
+    if (updatedCount > 0) await deps.loadFromDexie();
+    return updatedCount;
+  }
+
   async function toggleRecurringRuleActive(id: string): Promise<void> {
     const existing = await db.recurring_rules.get(id);
     if (!existing) return;
+    await setRecurringRulesActive([id], !existing.active);
+  }
 
-    const nextActive = !existing.active;
-    await db.recurring_rules.put({
-      ...existing,
-      active: nextActive,
-      updated: new Date().toISOString(),
-    });
-    await syncEngine.enqueueMutation({
-      id: existing.id,
-      collection: 'recurring_rules',
-      operation: 'update',
-      payload: { active: nextActive },
-    });
-    await deps.loadFromDexie();
+  async function deleteRecurringRules(ids: string[]): Promise<number> {
+    const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+    if (uniqueIds.length === 0) return 0;
+
+    let deletedCount = 0;
+    for (const ruleId of uniqueIds) {
+      if (!(await db.recurring_rules.get(ruleId))) continue;
+      await db.recurring_rules.delete(ruleId);
+      await syncEngine.enqueueMutation({
+        id: ruleId,
+        collection: 'recurring_rules',
+        operation: 'delete',
+        payload: {},
+      });
+      deletedCount += 1;
+    }
+
+    if (deletedCount > 0) await deps.loadFromDexie();
+    return deletedCount;
   }
 
   async function deleteRecurringRule(id: string): Promise<void> {
-    if (!(await db.recurring_rules.get(id))) return;
-    await db.recurring_rules.delete(id);
-    await syncEngine.enqueueMutation({
-      id,
-      collection: 'recurring_rules',
-      operation: 'delete',
-      payload: {},
-    });
-    await deps.loadFromDexie();
+    await deleteRecurringRules([id]);
   }
 
   async function triggerRunDueRules(
@@ -146,7 +193,10 @@ export function createRecurringActions(deps: { loadFromDexie: () => Promise<void
   return {
     createRecurringRule,
     updateRecurringRule,
+    duplicateRecurringRule,
+    setRecurringRulesActive,
     toggleRecurringRuleActive,
+    deleteRecurringRules,
     deleteRecurringRule,
     triggerRunDueRules,
   };

@@ -19,6 +19,7 @@ import type {
 
 export function useBudgetRecurringMetrics(deps: {
   activeBudgets: ComputedRef<Budget[]>;
+  archivedBudgets: ComputedRef<Budget[]>;
   transactions: Ref<Transaction[]>;
   recurringRules: Ref<RecurringRule[]>;
   accountById: ComputedRef<Map<string, Account>>;
@@ -80,109 +81,116 @@ export function useBudgetRecurringMetrics(deps: {
     };
   });
 
+  function buildBudgetProgressItem(budget: Budget, now: Date): BudgetProgressItem {
+    const win = getBudgetPeriodWindow(budget, now);
+    let spentCents = 0;
+    let prevSpentCents = 0;
+
+    for (const tx of deps.transactions.value) {
+      if (!doesTxMatchBudgetScope(tx, budget)) continue;
+      const txDay = toLocalDateKey(tx.date);
+      const amt = Math.trunc(tx.amount);
+      if (txDay >= win.startYmd && txDay <= win.endYmd) {
+        spentCents += amt;
+      } else if (
+        budget.rollover_unused &&
+        win.prevStartYmd &&
+        win.prevEndYmd &&
+        txDay >= win.prevStartYmd &&
+        txDay <= win.prevEndYmd
+      ) {
+        prevSpentCents += amt;
+      }
+    }
+
+    const baseLimitCents = Math.max(1, Math.trunc(budget.amount_limit));
+    const budgetCreatedYmd = budget.created ? budget.created.slice(0, 10) : '';
+    const hasPrevHistory =
+      Boolean(win.prevStartYmd && win.prevEndYmd) &&
+      (prevSpentCents > 0 || (Boolean(budgetCreatedYmd) && budgetCreatedYmd <= win.prevEndYmd));
+
+    const rolloverCents =
+      budget.rollover_unused && hasPrevHistory ? Math.max(0, baseLimitCents - prevSpentCents) : 0;
+    const effectiveLimitCents = baseLimitCents + rolloverCents;
+    const remainingCents = Math.max(0, effectiveLimitCents - spentCents);
+    const dailyAllowanceCents = Math.floor(remainingCents / win.remainingDays);
+    const percent = Math.round((spentCents * 100) / effectiveLimitCents);
+    const thresholdState: BudgetProgressItem['thresholdState'] =
+      percent > 95 ? 'danger' : percent >= 75 ? 'warning' : 'normal';
+
+    const scope: BudgetScopeType = budget.scope_type || 'single_category';
+    const primaryCategory = deps.categoryById.value.get(budget.category);
+    const scopedCategories = (
+      budget.category_ids?.length ? budget.category_ids : budget.category ? [budget.category] : []
+    )
+      .map((cid) => deps.categoryById.value.get(cid))
+      .filter((c): c is Category => Boolean(c));
+    const scopedExpenseType = budget.expense_type
+      ? deps.transactionTypeById.value.get(budget.expense_type)
+      : undefined;
+
+    let displayName = budget.name?.trim() || '';
+    let displayIcon = budget.icon || '';
+    let displayColor = budget.color || '';
+    let scopeBadgeLabel = '';
+
+    if (scope === 'expense_type') {
+      displayName ||= scopedExpenseType?.name || 'Tipo spesa';
+      displayIcon ||= scopedExpenseType?.icon || 'tag';
+      displayColor ||= scopedExpenseType?.color || '#0066FF';
+      scopeBadgeLabel = `Tipo: ${scopedExpenseType?.name || 'Personalizzato'}`;
+    } else if (scope === 'multi_category') {
+      const names = scopedCategories.map((c) => c.name);
+      displayName ||=
+        names.length > 2
+          ? `${names.slice(0, 2).join(' + ')} +${names.length - 2}`
+          : names.join(' + ') || 'Multi-categoria';
+      displayIcon ||= scopedCategories[0]?.icon || 'layers';
+      displayColor ||= scopedCategories[0]?.color || '#0066FF';
+      scopeBadgeLabel = `${scopedCategories.length} categorie`;
+    } else {
+      displayName ||= primaryCategory?.name || 'Categoria';
+      displayIcon ||= primaryCategory?.icon || 'tag';
+      displayColor ||= primaryCategory?.color || '#0066FF';
+      scopeBadgeLabel = primaryCategory?.name || 'Categoria';
+    }
+
+    return {
+      budget,
+      category: primaryCategory ?? scopedCategories[0],
+      categories: scopedCategories,
+      expenseType: scopedExpenseType,
+      displayName,
+      displayIcon,
+      displayColor,
+      scopeBadgeLabel,
+      periodLabel: win.periodLabel,
+      baseLimitCents,
+      rolloverCents,
+      effectiveLimitCents,
+      spentCents,
+      remainingCents,
+      dailyAllowanceCents,
+      remainingDays: win.remainingDays,
+      percent,
+      thresholdState,
+    };
+  }
+
   const budgetProgressList = computed<BudgetProgressItem[]>(() => {
     const now = new Date();
+    return deps.activeBudgets.value.map((budget) => buildBudgetProgressItem(budget, now));
+  });
 
-    return deps.activeBudgets.value.map((budget) => {
-      const win = getBudgetPeriodWindow(budget, now);
-      let spentCents = 0;
-      let prevSpentCents = 0;
-
-      for (const tx of deps.transactions.value) {
-        if (!doesTxMatchBudgetScope(tx, budget)) continue;
-        const txDay = toLocalDateKey(tx.date);
-        const amt = Math.trunc(tx.amount);
-        if (txDay >= win.startYmd && txDay <= win.endYmd) {
-          spentCents += amt;
-        } else if (
-          budget.rollover_unused &&
-          win.prevStartYmd &&
-          win.prevEndYmd &&
-          txDay >= win.prevStartYmd &&
-          txDay <= win.prevEndYmd
-        ) {
-          prevSpentCents += amt;
-        }
-      }
-
-      const baseLimitCents = Math.max(1, Math.trunc(budget.amount_limit));
-      const budgetCreatedYmd = budget.created ? budget.created.slice(0, 10) : '';
-      const hasPrevHistory =
-        Boolean(win.prevStartYmd && win.prevEndYmd) &&
-        (prevSpentCents > 0 || (Boolean(budgetCreatedYmd) && budgetCreatedYmd <= win.prevEndYmd));
-
-      const rolloverCents =
-        budget.rollover_unused && hasPrevHistory ? Math.max(0, baseLimitCents - prevSpentCents) : 0;
-      const effectiveLimitCents = baseLimitCents + rolloverCents;
-      const remainingCents = Math.max(0, effectiveLimitCents - spentCents);
-      const dailyAllowanceCents = Math.floor(remainingCents / win.remainingDays);
-      const percent = Math.round((spentCents * 100) / effectiveLimitCents);
-      const thresholdState: BudgetProgressItem['thresholdState'] =
-        percent > 95 ? 'danger' : percent >= 75 ? 'warning' : 'normal';
-
-      const scope: BudgetScopeType = budget.scope_type || 'single_category';
-      const primaryCategory = deps.categoryById.value.get(budget.category);
-      const scopedCategories = (
-        budget.category_ids?.length ? budget.category_ids : budget.category ? [budget.category] : []
-      )
-        .map((cid) => deps.categoryById.value.get(cid))
-        .filter((c): c is Category => Boolean(c));
-      const scopedExpenseType = budget.expense_type
-        ? deps.transactionTypeById.value.get(budget.expense_type)
-        : undefined;
-
-      let displayName = budget.name?.trim() || '';
-      let displayIcon = budget.icon || '';
-      let displayColor = budget.color || '';
-      let scopeBadgeLabel = '';
-
-      if (scope === 'expense_type') {
-        displayName ||= scopedExpenseType?.name || 'Tipo spesa';
-        displayIcon ||= scopedExpenseType?.icon || 'tag';
-        displayColor ||= scopedExpenseType?.color || '#0066FF';
-        scopeBadgeLabel = `Tipo: ${scopedExpenseType?.name || 'Personalizzato'}`;
-      } else if (scope === 'multi_category') {
-        const names = scopedCategories.map((c) => c.name);
-        displayName ||=
-          names.length > 2
-            ? `${names.slice(0, 2).join(' + ')} +${names.length - 2}`
-            : names.join(' + ') || 'Multi-categoria';
-        displayIcon ||= scopedCategories[0]?.icon || 'layers';
-        displayColor ||= scopedCategories[0]?.color || '#0066FF';
-        scopeBadgeLabel = `${scopedCategories.length} categorie`;
-      } else {
-        displayName ||= primaryCategory?.name || 'Categoria';
-        displayIcon ||= primaryCategory?.icon || 'tag';
-        displayColor ||= primaryCategory?.color || '#0066FF';
-        scopeBadgeLabel = primaryCategory?.name || 'Categoria';
-      }
-
-      return {
-        budget,
-        category: primaryCategory ?? scopedCategories[0],
-        categories: scopedCategories,
-        expenseType: scopedExpenseType,
-        displayName,
-        displayIcon,
-        displayColor,
-        scopeBadgeLabel,
-        periodLabel: win.periodLabel,
-        baseLimitCents,
-        rolloverCents,
-        effectiveLimitCents,
-        spentCents,
-        remainingCents,
-        dailyAllowanceCents,
-        remainingDays: win.remainingDays,
-        percent,
-        thresholdState,
-      };
-    });
+  const archivedBudgetProgressList = computed<BudgetProgressItem[]>(() => {
+    const now = new Date();
+    return deps.archivedBudgets.value.map((budget) => buildBudgetProgressItem(budget, now));
   });
 
   return {
     getRuleAccountCents,
     recurringSummary,
     budgetProgressList,
+    archivedBudgetProgressList,
   };
 }

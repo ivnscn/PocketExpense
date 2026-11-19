@@ -6,6 +6,7 @@ import type { Category, CustomTransactionType, TransactionType } from '@/types/m
 import { resolveCategoryIcon } from '@/utils/icons';
 
 defineProps<{
+  isEditing?: boolean;
   txType: TransactionType;
   accountId: string;
   toAccountId: string;
@@ -217,7 +218,7 @@ const emit = defineEmits<{
       class="tactile-btn mt-3 w-full h-12 rounded-2xl bg-[#0066FF] text-white font-semibold text-sm shadow-md shadow-[#0066FF]/20 disabled:opacity-50"
       @click="emit('submit')"
     >
-      {{ isSaving ? 'Salvataggio...' : 'Salva movimento' }}
+      {{ isSaving ? 'Salvataggio...' : isEditing ? 'Aggiorna movimento' : 'Salva movimento' }}
     </button>
   </div>
 </template>
