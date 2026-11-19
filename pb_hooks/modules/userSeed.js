@@ -32,8 +32,38 @@ const DEFAULT_TRANSACTION_TYPES = [
   { code: "work", name: "Lavoro / P.IVA", applies_to: "both", icon: "briefcase", color: "#475569", sort_order: 6 },
 ];
 
-function seedDefaultUserData(app, userId) {
+function seedDefaultUserData(app, userId, security) {
   try {
+    const existingTypes = app.findRecordsByFilter(
+      "account_types",
+      "user = {:uid}",
+      "",
+      1,
+      0,
+      { uid: userId },
+    );
+    if (existingTypes && existingTypes.length > 0) {
+      return;
+    }
+
+    if (security) {
+      try {
+        const userRec = app.findRecordById("users", userId);
+        if (userRec && !userRec.getString("crypto_salt")) {
+          userRec.set(
+            "crypto_salt",
+            security.randomStringWithAlphabet(
+              24,
+              "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
+            ),
+          );
+          app.save(userRec);
+        }
+      } catch {
+        // Ignore if user lookup fails
+      }
+    }
+
     const accountTypesCol = app.findCollectionByNameOrId("account_types");
     let checkingTypeId = "";
     for (const accType of DEFAULT_ACCOUNT_TYPES) {

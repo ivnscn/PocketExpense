@@ -3,24 +3,25 @@ import { ClientResponseError, type RecordModel } from 'pocketbase';
 import { computed, ref } from 'vue';
 import {
   clearSessionVaultKey,
-  createKeyVerifier,
-  deriveNonExtractableKey,
-  deriveRecoveryKeyString,
-  generateSaltBase64,
-  importRecoveryKeyAsNonExtractable,
+  getActiveExportableMasterKey,
   restoreVaultKey,
-  saveVaultKey,
-  verifyKeyWithVerifier,
 } from '@/crypto/e2ee';
-import { clearUserLocalData, db } from '@/db/dexie';
+import { clearUserLocalData } from '@/db/dexie';
+import {
+  fetchUserAuthMethods,
+  refreshCurrentUserRecord,
+  registerUserWithVault,
+  unlockVaultViaRecoveryKey,
+} from '@/services/authSessionHelper';
 import { pb } from '@/services/pocketbase';
 import { syncEngine } from '@/services/syncEngine';
 import {
   initializeOrVerifyLoginVault,
-  resolveUserSaltAndVerifier,
-  verifyPasswordForVault,
+  setupOrRotateVaultPassphrase,
+  unlockWithVaultPassphrase,
 } from '@/services/vaultAuthHelper';
 import { useFinanceStore } from '@/stores/finance';
+import type { OAuthProviderInfo } from '@/types/models';
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<RecordModel | null>(pb.authStore.record);
@@ -30,11 +31,21 @@ export const useAuthStore = defineStore('auth', () => {
   const isVaultUnlocked = ref<boolean>(false);
   const cryptoSalt = ref<string>(String(pb.authStore.record?.crypto_salt ?? ''));
   const e2eeVerifier = ref<string>(String(pb.authStore.record?.e2ee_verifier ?? ''));
+  const oauthProviders = ref<OAuthProviderInfo[]>([]);
+  const oauth2Enabled = ref<boolean>(true);
   let initialized = false;
 
   const isAuthenticated = computed<boolean>(() => isValid.value && user.value !== null);
+  const needsVaultSetup = computed<boolean>(
+    () => isAuthenticated.value && !isVaultUnlocked.value && !e2eeVerifier.value,
+  );
+  const authMethod = computed<'oidc' | 'password'>(() =>
+    String(user.value?.auth_method ?? '').toLowerCase() === 'oidc' ? 'oidc' : 'password',
+  );
 
-  function syncUserCryptoMeta(record: RecordModel | null): void {
+  function applyUserRecord(record: RecordModel | null): void {
+    user.value = record;
+    isValid.value = pb.authStore.isValid;
     cryptoSalt.value = String(record?.crypto_salt ?? '');
     e2eeVerifier.value = String(record?.e2ee_verifier ?? '');
   }
@@ -50,17 +61,16 @@ export const useAuthStore = defineStore('auth', () => {
     if (initialized) return;
     initialized = true;
 
-    pb.authStore.onChange((_token, record) => {
-      user.value = record;
-      isValid.value = pb.authStore.isValid;
-      syncUserCryptoMeta(record);
-    });
-
+    pb.authStore.onChange((_token, record) => applyUserRecord(record));
     const financeStore = useFinanceStore();
     financeStore.initSyncListener();
 
     if (pb.authStore.isValid && pb.authStore.record) {
-      syncUserCryptoMeta(pb.authStore.record);
+      applyUserRecord(pb.authStore.record);
+      if (!pb.authStore.record.e2ee_verifier) {
+        const fresh = await refreshCurrentUserRecord(pb.authStore.record.id);
+        if (fresh) applyUserRecord(fresh);
+      }
       const restored = await restoreVaultKey(pb.authStore.record.id);
       isVaultUnlocked.value = Boolean(restored);
       await financeStore.loadFromDexie();
@@ -71,28 +81,54 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  async function loadAuthMethods(): Promise<void> {
+    try {
+      const res = await fetchUserAuthMethods();
+      oauth2Enabled.value = res.oauth2Enabled;
+      oauthProviders.value = res.providers;
+    } catch {
+      oauthProviders.value = [];
+    }
+  }
+
   async function login(email: string, password: string): Promise<boolean> {
     isSubmitting.value = true;
     authError.value = null;
     try {
       const authData = await pb.collection('users').authWithPassword(email.trim(), password);
-      user.value = authData.record;
-      isValid.value = pb.authStore.isValid;
-
       const vaultRes = await initializeOrVerifyLoginVault(authData.record, password);
-      user.value = vaultRes.record;
+      applyUserRecord(vaultRes.record);
       isVaultUnlocked.value = vaultRes.unlocked;
-      syncUserCryptoMeta(user.value);
-
-      const financeStore = useFinanceStore();
-      await financeStore.loadFromDexie();
-      if (isVaultUnlocked.value) {
-        await syncPostUnlock();
-      }
+      await useFinanceStore().loadFromDexie();
+      if (isVaultUnlocked.value) await syncPostUnlock();
       return true;
     } catch (err) {
       authError.value =
         err instanceof Error ? err.message : 'Credenziali non valide o server irraggiungibile.';
+      return false;
+    } finally {
+      isSubmitting.value = false;
+    }
+  }
+
+  async function loginWithOAuth2(providerName: string): Promise<boolean> {
+    isSubmitting.value = true;
+    authError.value = null;
+    try {
+      const authData = await pb.collection('users').authWithOAuth2({ provider: providerName });
+      applyUserRecord(authData.record);
+      const restored = await restoreVaultKey(authData.record.id);
+      isVaultUnlocked.value = Boolean(restored);
+      await useFinanceStore().loadFromDexie();
+      if (restored) await syncPostUnlock();
+      return true;
+    } catch (err) {
+      authError.value =
+        err instanceof ClientResponseError && err.status === 403
+          ? 'Registrazione SSO disabilitata dall’amministratore.'
+          : err instanceof Error
+            ? err.message
+            : 'Autenticazione OIDC/SSO non riuscita.';
       return false;
     } finally {
       isSubmitting.value = false;
@@ -108,25 +144,8 @@ export const useAuthStore = defineStore('auth', () => {
     isSubmitting.value = true;
     authError.value = null;
     try {
-      const salt = generateSaltBase64();
-      const key = await deriveNonExtractableKey(password, salt);
-      const verifier = await createKeyVerifier(key);
-
-      await pb.collection('users').create({
-        name: name.trim(),
-        email: email.trim(),
-        password,
-        passwordConfirm,
-        crypto_salt: salt,
-        e2ee_verifier: verifier,
-      });
-
-      const authData = await pb.collection('users').authWithPassword(email.trim(), password);
-      user.value = authData.record;
-      isValid.value = pb.authStore.isValid;
-      syncUserCryptoMeta(authData.record);
-
-      await saveVaultKey(authData.record.id, key, salt);
+      const record = await registerUserWithVault(name, email, password, passwordConfirm);
+      applyUserRecord(record);
       isVaultUnlocked.value = true;
       await syncPostUnlock();
       return true;
@@ -143,74 +162,60 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function unlockVaultWithPassword(password: string): Promise<boolean> {
-    const currentUser = user.value;
-    if (!currentUser) return false;
-
-    const resolved = await resolveUserSaltAndVerifier(
-      currentUser,
-      cryptoSalt.value,
-      e2eeVerifier.value,
-    );
-    if (resolved.freshRecord) {
-      user.value = resolved.freshRecord;
-      syncUserCryptoMeta(resolved.freshRecord);
-    }
-    if (!resolved.salt) {
-      throw new Error('Sale crittografico non disponibile. Effettua nuovamente il login.');
-    }
-
-    const key = await verifyPasswordForVault(
-      password,
-      resolved.salt,
-      resolved.verifier,
-      'Password non corretta per sbloccare il vault E2EE.',
-    );
-    await saveVaultKey(currentUser.id, key, resolved.salt);
+  async function unlockVaultWithPassword(passphrase: string): Promise<boolean> {
+    if (!user.value) return false;
+    await exportRecoveryKey(passphrase, 'Passphrase non corretta per sbloccare il vault E2EE.');
     isVaultUnlocked.value = true;
     await syncPostUnlock();
     return true;
   }
 
   async function unlockVaultWithRecoveryKey(recoveryKeyStr: string): Promise<boolean> {
-    const currentUser = user.value;
-    if (!currentUser) return false;
-
-    const key = await importRecoveryKeyAsNonExtractable(recoveryKeyStr);
-    if (e2eeVerifier.value && !(await verifyKeyWithVerifier(key, e2eeVerifier.value))) {
-      throw new Error('Recovery Key non corrispondente a questo account.');
-    }
-
-    let salt = cryptoSalt.value;
-    if (!salt) {
-      salt = (await db.vault_keys.get(currentUser.id))?.salt ?? '';
-    }
-
-    await saveVaultKey(currentUser.id, key, salt);
+    if (!user.value) return false;
+    await unlockVaultViaRecoveryKey(
+      user.value.id,
+      recoveryKeyStr,
+      cryptoSalt.value,
+      e2eeVerifier.value,
+    );
     isVaultUnlocked.value = true;
     await syncPostUnlock();
     return true;
   }
 
-  async function exportRecoveryKey(password: string): Promise<string> {
-    const currentUser = user.value;
-    if (!currentUser) throw new Error('Utente non autenticato.');
+  async function setupOrChangeVaultPassphrase(newPassphrase: string): Promise<void> {
+    if (!user.value) throw new Error('Utente non autenticato.');
+    const wasUnlocked = isVaultUnlocked.value;
+    applyUserRecord(await setupOrRotateVaultPassphrase(user.value, newPassphrase));
+    isVaultUnlocked.value = true;
+    if (!wasUnlocked) await syncPostUnlock();
+  }
 
-    const salt = cryptoSalt.value || (await db.vault_keys.get(currentUser.id))?.salt || '';
-    if (!salt) throw new Error('Salt crittografico non disponibile.');
+  async function hasCachedMasterKey(): Promise<boolean> {
+    return Boolean(await getActiveExportableMasterKey(user.value?.id));
+  }
 
-    await verifyPasswordForVault(password, salt, e2eeVerifier.value, 'Password non valida.');
-    return deriveRecoveryKeyString(password, salt);
+  async function exportRecoveryKey(
+    passphrase: string,
+    errorMsg = 'Passphrase del vault non valida.',
+  ): Promise<string> {
+    if (!user.value) throw new Error('Utente non autenticato.');
+    const res = await unlockWithVaultPassphrase(
+      user.value,
+      passphrase,
+      cryptoSalt.value,
+      e2eeVerifier.value,
+      errorMsg,
+    );
+    if (res.freshRecord) applyUserRecord(res.freshRecord);
+    return res.recoveryKeyStr;
   }
 
   async function logout(): Promise<void> {
     await syncEngine.stopRealtimeSync();
     pb.authStore.clear();
-    user.value = null;
-    isValid.value = false;
+    applyUserRecord(null);
     isVaultUnlocked.value = false;
-    cryptoSalt.value = '';
-    e2eeVerifier.value = '';
     await clearSessionVaultKey();
     await clearUserLocalData();
     useFinanceStore().resetState();
@@ -222,13 +227,21 @@ export const useAuthStore = defineStore('auth', () => {
     isSubmitting,
     authError,
     isVaultUnlocked,
+    needsVaultSetup,
+    authMethod,
     cryptoSalt,
     e2eeVerifier,
+    oauthProviders,
+    oauth2Enabled,
     init,
+    loadAuthMethods,
     login,
+    loginWithOAuth2,
     register,
     unlockVaultWithPassword,
     unlockVaultWithRecoveryKey,
+    setupOrChangeVaultPassphrase,
+    hasCachedMasterKey,
     exportRecoveryKey,
     logout,
   };
