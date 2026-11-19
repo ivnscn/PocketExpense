@@ -81,6 +81,6 @@ const emit = defineEmits<{
     <UpcomingRecurringWidget v-else-if="widget.id === 'upcoming_recurring'" />
     <BudgetProgressCard v-else-if="widget.id === 'budget_progress'" />
     <TopCategoriesWidget v-else-if="widget.id === 'top_categories'" />
-    <TransactionFeedCard v-else-if="widget.id === 'recent_transactions'" :dashboard-limit="8" />
+    <TransactionFeedCard v-else-if="widget.id === 'recent_transactions'" :dashboard-limit="6" />
   </div>
 </template>

@@ -69,7 +69,11 @@ const RIGHT_MOBILE_TABS: ReadonlyArray<{ id: NavTab; label: string; icon: typeof
         <span class="font-bold text-base tracking-tight text-[var(--ink-primary)] truncate">
           {{
             NAV_ITEMS.find((n) => n.id === uiStore.activeTab)?.label
-            || (uiStore.activeTab === 'settings' ? 'Impostazioni' : 'PocketExpense')
+            || (uiStore.activeTab === 'transactions'
+              ? 'Tutte le transazioni'
+              : uiStore.activeTab === 'settings'
+                ? 'Impostazioni'
+                : 'PocketExpense')
           }}
         </span>
       </div>
