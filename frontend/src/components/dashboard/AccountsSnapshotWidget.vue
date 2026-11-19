@@ -12,13 +12,13 @@ const uiStore = useUiStore();
 
 const animatedNetWorthCents = useAnimatedCents(() => financeStore.totalNetWorthCents);
 
-function accountColor(acc: Account): string {
-  return acc.color || financeStore.resolveAccountType(acc)?.color || '#0066FF';
+function accountColor(acc: Account, fallback = '#0066FF'): string {
+  return acc.color || financeStore.resolveAccountType(acc)?.color || fallback;
 }
 
-function accountIcon(acc: Account) {
+function accountIcon(acc: Account, fallback = 'landmark') {
   const customType = financeStore.resolveAccountType(acc);
-  return resolveCategoryIcon(acc.icon || customType?.icon || 'landmark');
+  return resolveCategoryIcon(acc.icon || customType?.icon || fallback);
 }
 
 function accountTypeLabel(acc: Account): string {
@@ -35,12 +35,12 @@ function accountTypeLabel(acc: Account): string {
   }
 }
 
-function pocketCount(parentId: string): number {
-  return financeStore.childrenByParentId.get(parentId)?.length ?? 0;
+function childPockets(parentId: string): Account[] {
+  return financeStore.childrenByParentId.get(parentId) ?? [];
 }
 
 function displayBalanceCents(acc: Account): number {
-  if (pocketCount(acc.id) > 0) {
+  if (childPockets(acc.id).length > 0) {
     return financeStore.accountTotalWithChildrenCents.get(acc.id) ?? 0;
   }
   return financeStore.accountBalancesCents.get(acc.id) ?? 0;
@@ -90,21 +90,23 @@ function toggleAccountFilter(accountId: string): void {
       </button>
     </div>
 
-    <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-      <button
+    <div v-else class="space-y-2.5">
+      <div
         v-for="acc in financeStore.rootActiveAccounts"
         :key="acc.id"
-        type="button"
-        class="interactive-card tactile-btn rounded-2xl p-3.5 border text-left transition-colors min-h-[64px]"
+        class="rounded-2xl p-3.5 border transition-colors"
         :class="
           uiStore.selectedAccountId === acc.id
             ? 'bg-[#0066FF]/8 border-[#0066FF]/40'
-            : 'bg-[var(--surface-subtle)] border-transparent hover:border-[var(--card-border)]'
+            : 'bg-[var(--surface-subtle)] border-transparent'
         "
-        @click="toggleAccountFilter(acc.id)"
       >
-        <div class="flex items-start justify-between gap-2.5">
-          <div class="flex items-center gap-2.5 min-w-0">
+        <button
+          type="button"
+          class="tactile-btn w-full flex items-center justify-between gap-3 text-left"
+          @click="toggleAccountFilter(acc.id)"
+        >
+          <div class="flex items-center gap-3 min-w-0">
             <span
               class="h-9 w-9 rounded-xl flex items-center justify-center shrink-0"
               :style="{
@@ -118,10 +120,10 @@ function toggleAccountFilter(accountId: string): void {
               <div class="text-sm font-semibold text-[var(--ink-primary)] truncate">
                 {{ acc.name }}
               </div>
-              <div class="flex items-center flex-wrap gap-1 text-[11px] font-medium text-[var(--ink-muted)]">
-                <span v-if="pocketCount(acc.id) > 0" class="inline-flex items-center gap-1 tabular-nums">
+              <div class="flex items-center flex-wrap gap-1.5 text-[11px] font-medium text-[var(--ink-muted)]">
+                <span v-if="childPockets(acc.id).length > 0" class="inline-flex items-center gap-1 tabular-nums">
                   <Folder class="h-3 w-3 text-[#0066FF] dark:text-[#3B82F6]" />
-                  {{ pocketCount(acc.id) }} pocket
+                  {{ childPockets(acc.id).length }} pocket
                 </span>
                 <span v-else class="truncate">{{ accountTypeLabel(acc) }}</span>
                 <span
@@ -138,12 +140,55 @@ function toggleAccountFilter(accountId: string): void {
             <div class="text-sm font-bold text-[var(--ink-primary)]">
               {{ formatCentsToEUR(displayBalanceCents(acc)) }}
             </div>
-            <div v-if="pocketCount(acc.id) > 0" class="text-[10px] text-[var(--ink-muted)]">
+            <div v-if="childPockets(acc.id).length > 0" class="text-[11px] text-[var(--ink-muted)]">
               Disp. {{ formatCentsToEUR(financeStore.accountBalancesCents.get(acc.id) ?? 0) }}
             </div>
           </div>
+        </button>
+
+        <div
+          v-if="childPockets(acc.id).length > 0"
+          class="mt-2.5 pt-2 border-t border-[var(--card-border)]/80 space-y-1"
+        >
+          <button
+            v-for="pocket in childPockets(acc.id)"
+            :key="pocket.id"
+            type="button"
+            class="tactile-btn w-full min-h-[38px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors"
+            :class="
+              uiStore.selectedAccountId === pocket.id
+                ? 'bg-[#0066FF]/12 text-[#0066FF] dark:text-[#3B82F6] font-semibold'
+                : 'hover:bg-[var(--card-surface)]/80 text-[var(--ink-secondary)]'
+            "
+            @click="toggleAccountFilter(pocket.id)"
+          >
+            <span class="flex items-center gap-2 min-w-0">
+              <span
+                class="h-6 w-6 rounded-lg flex items-center justify-center shrink-0"
+                :style="{
+                  backgroundColor: `${accountColor(pocket, '#059669')}1A`,
+                  color: accountColor(pocket, '#059669'),
+                }"
+              >
+                <component :is="accountIcon(pocket, 'piggy-bank')" class="h-3.5 w-3.5" />
+              </span>
+              <span class="text-xs font-medium truncate text-[var(--ink-primary)]">
+                {{ pocket.name }}
+              </span>
+              <span
+                v-if="!financeStore.isAccountIncludedInNetWorth(pocket)"
+                class="px-1.5 rounded bg-[#D97706]/12 text-[#D97706] text-[10px] font-semibold shrink-0"
+              >
+                Escluso
+              </span>
+            </span>
+
+            <span class="tabular-nums text-xs font-semibold text-[var(--ink-primary)] shrink-0">
+              {{ formatCentsToEUR(financeStore.accountBalancesCents.get(pocket.id) ?? 0) }}
+            </span>
+          </button>
         </div>
-      </button>
+      </div>
     </div>
 
     <div class="mt-4 pt-3 border-t border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2">

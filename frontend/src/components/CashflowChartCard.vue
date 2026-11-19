@@ -37,12 +37,12 @@ function barHeightPct(cents: number): number {
         <h2 class="text-base font-semibold tracking-tight text-[var(--ink-primary)]">
           Flusso ultimi 14 giorni
         </h2>
-        <div v-if="activePoint" class="mt-1 flex items-center gap-3 text-xs tabular-nums">
-          <span class="text-[var(--ink-muted)] font-medium">{{ activePoint.dateKey }}</span>
-          <span class="text-[#0D9488] font-semibold">
+        <div v-if="activePoint" class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
+          <span class="text-[var(--ink-muted)] font-medium whitespace-nowrap">{{ activePoint.dateKey }}</span>
+          <span class="text-[#0D9488] font-semibold whitespace-nowrap">
             {{ formatCentsToEUR(activePoint.incomeCents, true) }}
           </span>
-          <span class="text-[var(--ink-primary)] font-semibold">
+          <span class="text-[var(--ink-primary)] font-semibold whitespace-nowrap">
             {{ formatCentsToEUR(-activePoint.expenseCents) }}
           </span>
         </div>

@@ -35,7 +35,7 @@ const uiStore = useUiStore();
 <template>
   <!-- Mac Persistent Liquid Glass Sidebar (>= 1200px) -->
   <aside
-    class="hidden xl:flex flex-col justify-between w-[240px] shrink-0 sticky top-0 h-dvh p-4 border-r border-[var(--card-border)] liquid-glass rounded-none"
+    class="hidden xl:flex flex-col justify-between w-[256px] shrink-0 sticky top-0 h-dvh p-3.5 border-r border-[var(--card-border)] liquid-glass rounded-none"
   >
     <div class="space-y-6 overflow-y-auto no-scrollbar pr-0.5">
       <div class="flex items-center gap-2.5 px-2 pt-1">

@@ -1,22 +1,29 @@
 import { computed, ref } from 'vue';
+import { computeExpenseGrouping } from '@/domain/analytics';
 import {
-  computeVisibleDashboardWidgets,
+  computePackedDashboardLayout,
   createDefaultDashboardLayout,
   DASHBOARD_CATALOG_BY_ID,
   DASHBOARD_WIDGET_CATALOG,
   sanitizeDashboardLayout,
+  type DashboardWidgetHeightMap,
   type DashboardWidgetId,
   type DashboardWidgetMeta,
   type DashboardWidgetPref,
+  type PackedDashboardLayout,
   type VisibleDashboardWidget,
   type WidgetIconId,
   type WidgetPreferredSpan,
 } from '@/domain/dashboardLayout';
+import { useFinanceStore } from '@/stores/finance';
+import { useUiStore } from '@/stores/ui';
 
 export type {
+  DashboardWidgetHeightMap,
   DashboardWidgetId,
   DashboardWidgetMeta,
   DashboardWidgetPref,
+  PackedDashboardLayout,
   VisibleDashboardWidget,
   WidgetIconId,
   WidgetPreferredSpan,
@@ -47,6 +54,9 @@ function persistLayout(items: DashboardWidgetPref[]): void {
 const layoutItems = ref<DashboardWidgetPref[]>(loadInitialLayout());
 
 export function useDashboardLayout() {
+  const financeStore = useFinanceStore();
+  const uiStore = useUiStore();
+
   function commit(next: DashboardWidgetPref[]): void {
     const sanitized = sanitizeDashboardLayout(next);
     layoutItems.value = sanitized;
@@ -70,7 +80,44 @@ export function useDashboardLayout() {
   );
 
   const visibleWidgets = computed<VisibleDashboardWidget[]>(() =>
-    computeVisibleDashboardWidgets(layoutItems.value),
+    layoutItems.value
+      .filter((item) => item.visible)
+      .map((item, idx) => ({
+        id: item.id,
+        meta: DASHBOARD_CATALOG_BY_ID.get(item.id)!,
+        spanClass: 'w-full',
+        visibleIndex: idx,
+      })),
+  );
+
+  const estimatedHeights = computed<DashboardWidgetHeightMap>(() => {
+    const selectedId = uiStore.selectedAccountId;
+    const selectedAccountHasPockets =
+      selectedId !== 'all' && (financeStore.childrenByParentId.get(selectedId)?.length ?? 0) > 0;
+    const rootAccountsCount = financeStore.rootActiveAccounts.length;
+    const totalPocketsCount = financeStore.activeAccounts.length - rootAccountsCount;
+    const activeRecurringCount = financeStore.recurringRules.filter((r) => r.active).length;
+    const activeBudgetsCount = financeStore.budgetProgressList.length;
+    const currentMonthCategoryCount = computeExpenseGrouping(
+      financeStore.filteredTransactions,
+      financeStore.currentMonthKey,
+      (tx) => tx.category || 'uncategorized',
+    ).grouped.size;
+    const filteredTxCount = financeStore.filteredTransactions.length;
+
+    return {
+      hero_balance: 350 + (selectedAccountHasPockets ? 55 : 0),
+      cashflow_chart: 265,
+      accounts_snapshot: 170 + rootAccountsCount * 76 + totalPocketsCount * 38,
+      upcoming_recurring: 195 + Math.max(1, Math.min(4, activeRecurringCount)) * 56,
+      budget_progress: 135 + Math.max(1, activeBudgetsCount) * 76,
+      top_categories: 145 + Math.max(1, Math.min(5, currentMonthCategoryCount)) * 56,
+      recent_transactions: 175 + Math.max(1, Math.min(8, filteredTxCount)) * 60,
+    };
+  });
+
+  const packedLayout = computed<PackedDashboardLayout>(() =>
+    computePackedDashboardLayout(layoutItems.value, estimatedHeights.value),
   );
 
   function toggleWidgetVisibility(id: DashboardWidgetId): boolean {
@@ -133,6 +180,7 @@ export function useDashboardLayout() {
   return {
     orderedWidgets,
     visibleWidgets,
+    packedLayout,
     visibleCount,
     hiddenCount,
     totalCount,

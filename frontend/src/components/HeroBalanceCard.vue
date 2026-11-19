@@ -36,6 +36,19 @@ const animatedExpenseCents = useAnimatedCents(() => financeStore.currentMonthSta
 
 const heroParts = computed(() => formatHeroBalance(animatedBalanceCents.value));
 const isPositiveDelta = computed(() => financeStore.currentMonthStats.netDeltaCents >= 0);
+
+const ownBalanceCents = computed(() =>
+  selectedAccount.value
+    ? financeStore.accountBalancesCents.get(selectedAccount.value.id) ?? 0
+    : 0,
+);
+
+const pocketsBalanceCents = computed(() =>
+  selectedAccountChildren.value.reduce(
+    (sum, child) => sum + (financeStore.accountBalancesCents.get(child.id) ?? 0),
+    0,
+  ),
+);
 </script>
 
 <template>
@@ -46,7 +59,7 @@ const isPositiveDelta = computed(() => financeStore.currentMonthStats.netDeltaCe
         :options="accountOptions"
         variant="pill"
         aria-label="Seleziona conto"
-        :min-popover-width="250"
+        :min-popover-width="340"
       />
 
       <span class="tabular-nums text-xs font-medium text-[var(--ink-muted)] truncate">
@@ -87,30 +100,15 @@ const isPositiveDelta = computed(() => financeStore.currentMonthStats.netDeltaCe
 
       <div
         v-if="selectedAccount && selectedAccountChildren.length > 0"
-        class="mt-3.5 rounded-2xl p-2.5 bg-[var(--surface-subtle)] flex flex-wrap items-center justify-between gap-2 text-left"
+        class="mt-4 rounded-2xl p-1.5 bg-[var(--surface-subtle)] border border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2.5 text-left"
       >
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums text-xs">
-          <div>
-            <span class="text-[var(--ink-muted)] font-medium">Consolidato: </span>
-            <span class="font-bold text-[var(--ink-primary)]">
-              {{ formatCentsToEUR(financeStore.accountTotalWithChildrenCents.get(selectedAccount.id) ?? 0) }}
-            </span>
-          </div>
-          <div>
-            <span class="text-[var(--ink-muted)] font-medium">Disponibile: </span>
-            <span class="font-semibold text-[var(--ink-primary)]">
-              {{ formatCentsToEUR(financeStore.accountBalancesCents.get(selectedAccount.id) ?? 0) }}
-            </span>
-          </div>
-        </div>
-
-        <div class="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)]">
+        <div class="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-black/5 dark:bg-white/5">
           <button
             type="button"
-            class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors"
+            class="px-3 py-1 rounded-lg text-[11px] font-semibold transition-all"
             :class="
               uiStore.includeChildAccountsInView
-                ? 'bg-[#0066FF] text-white'
+                ? 'bg-[var(--card-surface)] text-[var(--ink-primary)] shadow-xs'
                 : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
             "
             @click="uiStore.includeChildAccountsInView = true"
@@ -119,16 +117,31 @@ const isPositiveDelta = computed(() => financeStore.currentMonthStats.netDeltaCe
           </button>
           <button
             type="button"
-            class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors"
+            class="px-3 py-1 rounded-lg text-[11px] font-semibold transition-all"
             :class="
               !uiStore.includeChildAccountsInView
-                ? 'bg-[#0066FF] text-white'
+                ? 'bg-[var(--card-surface)] text-[var(--ink-primary)] shadow-xs'
                 : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
             "
             @click="uiStore.includeChildAccountsInView = false"
           >
             Solo conto
           </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 tabular-nums text-[11px] px-1">
+          <span class="px-2 py-0.5 rounded-lg bg-[var(--card-surface)] border border-[var(--card-border)] text-[var(--ink-secondary)] font-medium">
+            Sul conto:
+            <strong class="font-semibold text-[var(--ink-primary)]">
+              {{ formatCentsToEUR(ownBalanceCents) }}
+            </strong>
+          </span>
+          <span class="px-2 py-0.5 rounded-lg bg-[var(--card-surface)] border border-[var(--card-border)] text-[var(--ink-secondary)] font-medium">
+            Nei pocket ({{ selectedAccountChildren.length }}):
+            <strong class="font-semibold text-[var(--ink-primary)]">
+              {{ formatCentsToEUR(pocketsBalanceCents) }}
+            </strong>
+          </span>
         </div>
       </div>
     </div>

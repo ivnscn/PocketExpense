@@ -38,6 +38,14 @@ export interface VisibleDashboardWidget {
   visibleIndex: number;
 }
 
+export type DashboardWidgetHeightMap = Partial<Record<DashboardWidgetId, number>>;
+
+export interface PackedDashboardLayout {
+  leftColumn: VisibleDashboardWidget[];
+  rightColumn: VisibleDashboardWidget[];
+  fullWidthBottom: VisibleDashboardWidget[];
+}
+
 export const DASHBOARD_WIDGET_CATALOG: ReadonlyArray<DashboardWidgetMeta> = [
   {
     id: 'hero_balance',
@@ -94,6 +102,16 @@ export const DASHBOARD_CATALOG_BY_ID = new Map<DashboardWidgetId, DashboardWidge
   DASHBOARD_WIDGET_CATALOG.map((item) => [item.id, item]),
 );
 
+const DEFAULT_WIDGET_HEIGHTS: Record<DashboardWidgetId, number> = {
+  hero_balance: 360,
+  cashflow_chart: 265,
+  accounts_snapshot: 280,
+  upcoming_recurring: 300,
+  budget_progress: 220,
+  top_categories: 280,
+  recent_transactions: 380,
+};
+
 export function createDefaultDashboardLayout(): DashboardWidgetPref[] {
   return DASHBOARD_WIDGET_CATALOG.map((item) => ({ id: item.id, visible: true }));
 }
@@ -128,53 +146,92 @@ export function sanitizeDashboardLayout(raw: unknown): DashboardWidgetPref[] {
   return result;
 }
 
-export function computeVisibleDashboardWidgets(
-  prefs: ReadonlyArray<DashboardWidgetPref>,
-): VisibleDashboardWidget[] {
-  const visiblePrefs = prefs.filter((item) => item.visible);
-  const result: VisibleDashboardWidget[] = [];
+function widgetHeight(id: DashboardWidgetId, heights: DashboardWidgetHeightMap): number {
+  return heights[id] ?? DEFAULT_WIDGET_HEIGHTS[id];
+}
 
-  for (let i = 0; i < visiblePrefs.length; i += 2) {
-    const first = visiblePrefs[i];
-    const second = visiblePrefs[i + 1];
-    if (!first) continue;
+function columnHeight(items: VisibleDashboardWidget[], heights: DashboardWidgetHeightMap): number {
+  if (items.length === 0) return 0;
+  let total = (items.length - 1) * 20;
+  for (const item of items) {
+    total += widgetHeight(item.id, heights);
+  }
+  return total;
+}
 
-    const firstMeta = DASHBOARD_CATALOG_BY_ID.get(first.id)!;
-    if (!second) {
-      result.push({
-        id: first.id,
-        meta: firstMeta,
-        spanClass: 'md:col-span-2 xl:col-span-12',
-        visibleIndex: i,
-      });
-      continue;
+function partitionBalancedColumns(
+  items: VisibleDashboardWidget[],
+  heights: DashboardWidgetHeightMap,
+): { leftColumn: VisibleDashboardWidget[]; rightColumn: VisibleDashboardWidget[]; diff: number } {
+  const totalCount = items.length;
+  const maxMask = 1 << (totalCount - 1);
+  let bestLeft: VisibleDashboardWidget[] = [items[0]!];
+  let bestRight: VisibleDashboardWidget[] = items.slice(1);
+  let bestDiff = Number.POSITIVE_INFINITY;
+  let bestScore = Number.POSITIVE_INFINITY;
+
+  for (let mask = 0; mask < maxMask; mask += 1) {
+    const left: VisibleDashboardWidget[] = [items[0]!];
+    const right: VisibleDashboardWidget[] = [];
+
+    for (let i = 1; i < totalCount; i += 1) {
+      const target = (mask & (1 << (i - 1))) !== 0 ? left : right;
+      target.push(items[i]!);
     }
 
-    const secondMeta = DASHBOARD_CATALOG_BY_ID.get(second.id)!;
-    let firstXl = 'xl:col-span-6';
-    let secondXl = 'xl:col-span-6';
+    if (right.length === 0) continue;
 
-    if (firstMeta.preferredSpan === 'compact' && secondMeta.preferredSpan === 'wide') {
-      firstXl = 'xl:col-span-5';
-      secondXl = 'xl:col-span-7';
-    } else if (firstMeta.preferredSpan === 'wide' && secondMeta.preferredSpan === 'compact') {
-      firstXl = 'xl:col-span-7';
-      secondXl = 'xl:col-span-5';
+    const diff = Math.abs(columnHeight(left, heights) - columnHeight(right, heights));
+    let spanPenalty = 0;
+    for (const w of left) if (w.meta.preferredSpan === 'wide') spanPenalty += 12;
+    for (const w of right) if (w.meta.preferredSpan === 'compact') spanPenalty += 12;
+    const score = diff + spanPenalty;
+
+    if (score < bestScore || (score === bestScore && diff < bestDiff)) {
+      bestScore = score;
+      bestDiff = diff;
+      bestLeft = left;
+      bestRight = right;
     }
-
-    result.push({
-      id: first.id,
-      meta: firstMeta,
-      spanClass: `md:col-span-1 ${firstXl}`,
-      visibleIndex: i,
-    });
-    result.push({
-      id: second.id,
-      meta: secondMeta,
-      spanClass: `md:col-span-1 ${secondXl}`,
-      visibleIndex: i + 1,
-    });
   }
 
-  return result;
+  return { leftColumn: bestLeft, rightColumn: bestRight, diff: bestDiff };
+}
+
+export function computePackedDashboardLayout(
+  prefs: ReadonlyArray<DashboardWidgetPref>,
+  heights: DashboardWidgetHeightMap = {},
+): PackedDashboardLayout {
+  const visible: VisibleDashboardWidget[] = prefs
+    .filter((item) => item.visible)
+    .map((item, idx) => ({
+      id: item.id,
+      meta: DASHBOARD_CATALOG_BY_ID.get(item.id)!,
+      spanClass: 'w-full',
+      visibleIndex: idx,
+    }));
+
+  if (visible.length <= 1) {
+    return {
+      leftColumn: [],
+      rightColumn: [],
+      fullWidthBottom: visible.map((w) => ({ ...w, spanClass: 'md:col-span-2 xl:col-span-12' })),
+    };
+  }
+
+  const last = visible[visible.length - 1]!;
+  if (last.id === 'recent_transactions' && visible.length >= 3) {
+    const preceding = visible.slice(0, -1);
+    const { leftColumn, rightColumn, diff } = partitionBalancedColumns(preceding, heights);
+    if (diff <= 160) {
+      return {
+        leftColumn,
+        rightColumn,
+        fullWidthBottom: [{ ...last, spanClass: 'md:col-span-2 xl:col-span-12' }],
+      };
+    }
+  }
+
+  const { leftColumn, rightColumn } = partitionBalancedColumns(visible, heights);
+  return { leftColumn, rightColumn, fullWidthBottom: [] };
 }

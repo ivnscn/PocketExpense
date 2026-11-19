@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { ChevronDown, ChevronRight, CornerDownRight } from 'lucide-vue-next';
+import { ChevronDown, ChevronRight } from 'lucide-vue-next';
 import { formatCentsToEUR } from '@/domain/money';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
@@ -50,9 +50,9 @@ function toggleParentCollapse(parentId: string): void {
         </button>
         <button
           type="button"
-          class="flex-1 min-w-0 h-9 px-2.5 rounded-xl text-xs font-medium flex items-center justify-between gap-1.5 transition-colors"
+          class="flex-1 min-w-0 h-9 px-2 rounded-xl text-xs font-medium flex items-center justify-between gap-1.5 transition-colors"
           :class="[
-            (financeStore.childrenByParentId.get(acc.id)?.length ?? 0) === 0 ? 'pl-3' : '',
+            (financeStore.childrenByParentId.get(acc.id)?.length ?? 0) === 0 ? 'pl-2.5' : '',
             uiStore.selectedAccountId === acc.id
               ? 'bg-[var(--surface-subtle)] text-[var(--ink-primary)] font-semibold'
               : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]',
@@ -68,7 +68,7 @@ function toggleParentCollapse(parentId: string): void {
               {{ financeStore.childrenByParentId.get(acc.id)?.length }}
             </span>
           </span>
-          <span class="tabular-nums shrink-0">
+          <span class="text-[11px] font-semibold tabular-nums shrink-0">
             {{ formatCentsToEUR(financeStore.accountTotalWithChildrenCents.get(acc.id) ?? 0) }}
           </span>
         </button>
@@ -79,7 +79,7 @@ function toggleParentCollapse(parentId: string): void {
           (financeStore.childrenByParentId.get(acc.id)?.length ?? 0) > 0 &&
           !collapsedParentIds.has(acc.id)
         "
-        class="ml-3.5 pl-2 border-l border-[var(--card-border)] space-y-0.5"
+        class="ml-2.5 pl-2 border-l border-[var(--card-border)] space-y-0.5"
       >
         <button
           v-for="child in financeStore.childrenByParentId.get(acc.id)"
@@ -93,11 +93,14 @@ function toggleParentCollapse(parentId: string): void {
           "
           @click="uiStore.selectedAccountId = child.id"
         >
-          <span class="flex items-center gap-1 min-w-0">
-            <CornerDownRight class="h-3 w-3 shrink-0 opacity-70" />
+          <span class="flex items-center gap-1.5 min-w-0">
+            <span
+              class="h-1.5 w-1.5 rounded-full shrink-0"
+              :style="{ backgroundColor: child.color || '#059669' }"
+            />
             <span class="truncate">{{ child.name }}</span>
           </span>
-          <span class="tabular-nums shrink-0">
+          <span class="text-[11px] font-semibold tabular-nums shrink-0">
             {{ formatCentsToEUR(financeStore.accountBalancesCents.get(child.id) ?? 0) }}
           </span>
         </button>
