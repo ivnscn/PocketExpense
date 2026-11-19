@@ -3,12 +3,21 @@ import { computed, ref, watch } from 'vue';
 import type { RecurringKind, TransactionType } from '@/types/models';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
-export type NavTab = 'home' | 'recurring' | 'analytics' | 'budgets' | 'accounts' | 'settings';
+export type NavTab =
+  | 'home'
+  | 'transactions'
+  | 'recurring'
+  | 'analytics'
+  | 'budgets'
+  | 'accounts'
+  | 'customize'
+  | 'settings';
 export type CustomizationTab =
   | 'categories'
   | 'account_types'
   | 'transaction_types'
   | 'budget_types';
+export type SettingsTab = 'security' | 'tokens' | 'backup';
 
 const THEME_STORAGE_KEY = 'pocketexpense_theme';
 
@@ -83,13 +92,16 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   const activeTab = ref<NavTab>('home');
+  const previousTab = ref<NavTab>('home');
   const customizationTab = ref<CustomizationTab>('categories');
+  const settingsTab = ref<SettingsTab>('security');
   const selectedAccountId = ref<string>('all');
   const includeChildAccountsInView = ref<boolean>(true);
   const isIpadSidebarOpen = ref<boolean>(false);
   const isMobileSettingsSheetOpen = ref<boolean>(false);
 
   const isQuickTxModalOpen = ref<boolean>(false);
+  const editingTransactionId = ref<string | null>(null);
   const quickTxInitialType = ref<TransactionType>('expense');
   const quickTxFromAccountId = ref<string | null>(null);
   const quickTxToAccountId = ref<string | null>(null);
@@ -104,30 +116,76 @@ export const useUiStore = defineStore('ui', () => {
   const editingRecurringRuleId = ref<string | null>(null);
   const recurringModalInitialKind = ref<RecurringKind>('subscription');
   const previewReceiptTxId = ref<string | null>(null);
+  const inspectedTransactionId = ref<string | null>(null);
   const isSecurityVaultModalOpen = ref<boolean>(false);
   const isDashboardCustomizerOpen = ref<boolean>(false);
 
+  const hasAnyOpenModal = computed<boolean>(
+    () =>
+      isQuickTxModalOpen.value ||
+      isCommandPaletteOpen.value ||
+      isBudgetModalOpen.value ||
+      isAccountModalOpen.value ||
+      isRecurringModalOpen.value ||
+      Boolean(previewReceiptTxId.value) ||
+      Boolean(inspectedTransactionId.value) ||
+      isSecurityVaultModalOpen.value ||
+      isDashboardCustomizerOpen.value ||
+      isIpadSidebarOpen.value ||
+      isMobileSettingsSheetOpen.value,
+  );
+
+  function openAllTransactions(fromTab?: NavTab): void {
+    previousTab.value = fromTab ?? (activeTab.value !== 'transactions' ? activeTab.value : 'home');
+    activeTab.value = 'transactions';
+    isIpadSidebarOpen.value = false;
+    isMobileSettingsSheetOpen.value = false;
+  }
+
+  function closeAllTransactions(): void {
+    activeTab.value = previousTab.value || 'home';
+  }
+
+  function openTransactionDetail(txId: string): void { inspectedTransactionId.value = txId; }
+  function closeTransactionDetail(): void { inspectedTransactionId.value = null; }
+
   function openCustomization(tab?: CustomizationTab): void {
-    if (tab) {
-      customizationTab.value = tab;
-    }
+    if (tab) customizationTab.value = tab;
+    activeTab.value = 'customize';
+    isIpadSidebarOpen.value = false;
+    isMobileSettingsSheetOpen.value = false;
+  }
+
+  function openSettings(tab?: SettingsTab): void {
+    if (tab) settingsTab.value = tab;
     activeTab.value = 'settings';
     isIpadSidebarOpen.value = false;
     isMobileSettingsSheetOpen.value = false;
+    isSecurityVaultModalOpen.value = false;
   }
 
   function openQuickTransaction(
     type: TransactionType = 'expense',
     preset?: { fromAccountId?: string; toAccountId?: string },
   ): void {
+    editingTransactionId.value = null;
     quickTxInitialType.value = type;
     quickTxFromAccountId.value = preset?.fromAccountId ?? null;
     quickTxToAccountId.value = preset?.toAccountId ?? null;
     isQuickTxModalOpen.value = true;
   }
 
+  function openEditTransaction(txId: string): void {
+    inspectedTransactionId.value = null;
+    editingTransactionId.value = txId;
+    quickTxFromAccountId.value = null;
+    quickTxToAccountId.value = null;
+    isQuickTxModalOpen.value = true;
+  }
+
   function closeQuickTransaction(): void {
     isQuickTxModalOpen.value = false;
+    editingTransactionId.value = null;
     quickTxFromAccountId.value = null;
     quickTxToAccountId.value = null;
   }
@@ -137,19 +195,13 @@ export const useUiStore = defineStore('ui', () => {
     isBudgetModalOpen.value = true;
   }
 
-  function openAccountModal(
-    accountId: string | null = null,
-    parentAccountId: string | null = null,
-  ): void {
+  function openAccountModal(accountId: string | null = null, parentAccountId: string | null = null): void {
     editingAccountId.value = accountId;
     accountModalParentId.value = accountId ? null : parentAccountId;
     isAccountModalOpen.value = true;
   }
 
-  function openRecurringModal(
-    ruleId: string | null = null,
-    initialKind: RecurringKind = 'subscription',
-  ): void {
+  function openRecurringModal(ruleId: string | null = null, initialKind: RecurringKind = 'subscription'): void {
     editingRecurringRuleId.value = ruleId;
     recurringModalInitialKind.value = initialKind;
     isRecurringModalOpen.value = true;
@@ -160,32 +212,16 @@ export const useUiStore = defineStore('ui', () => {
     editingRecurringRuleId.value = null;
   }
 
-  function openReceiptPreview(txId: string): void {
-    previewReceiptTxId.value = txId;
-  }
-
-  function closeReceiptPreview(): void {
-    previewReceiptTxId.value = null;
-  }
-
-  function openSecurityVaultModal(): void {
-    isSecurityVaultModalOpen.value = true;
-  }
-
-  function closeSecurityVaultModal(): void {
-    isSecurityVaultModalOpen.value = false;
-  }
-
-  function openDashboardCustomizer(): void {
-    isDashboardCustomizerOpen.value = true;
-  }
-
-  function closeDashboardCustomizer(): void {
-    isDashboardCustomizerOpen.value = false;
-  }
+  function openReceiptPreview(txId: string): void { previewReceiptTxId.value = txId; }
+  function closeReceiptPreview(): void { previewReceiptTxId.value = null; }
+  function openSecurityVaultModal(): void { openSettings('security'); }
+  function closeSecurityVaultModal(): void { isSecurityVaultModalOpen.value = false; }
+  function openDashboardCustomizer(): void { isDashboardCustomizerOpen.value = true; }
+  function closeDashboardCustomizer(): void { isDashboardCustomizerOpen.value = false; }
 
   function closeAllModals(): void {
     isQuickTxModalOpen.value = false;
+    editingTransactionId.value = null;
     quickTxFromAccountId.value = null;
     quickTxToAccountId.value = null;
     isCommandPaletteOpen.value = false;
@@ -197,6 +233,7 @@ export const useUiStore = defineStore('ui', () => {
     isRecurringModalOpen.value = false;
     editingRecurringRuleId.value = null;
     previewReceiptTxId.value = null;
+    inspectedTransactionId.value = null;
     isSecurityVaultModalOpen.value = false;
     isDashboardCustomizerOpen.value = false;
     isIpadSidebarOpen.value = false;
@@ -204,45 +241,19 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   return {
-    themeMode,
-    isDark,
-    setThemeMode,
-    cycleThemeMode,
-    activeTab,
-    customizationTab,
-    selectedAccountId,
-    includeChildAccountsInView,
-    isIpadSidebarOpen,
-    isMobileSettingsSheetOpen,
-    isQuickTxModalOpen,
-    quickTxInitialType,
-    quickTxFromAccountId,
-    quickTxToAccountId,
-    isCommandPaletteOpen,
-    isBudgetModalOpen,
-    editingBudgetId,
-    isAccountModalOpen,
-    editingAccountId,
-    accountModalParentId,
-    isRecurringModalOpen,
-    editingRecurringRuleId,
-    recurringModalInitialKind,
-    previewReceiptTxId,
-    isSecurityVaultModalOpen,
-    isDashboardCustomizerOpen,
-    openCustomization,
-    openQuickTransaction,
-    closeQuickTransaction,
-    openBudgetModal,
-    openAccountModal,
-    openRecurringModal,
-    closeRecurringModal,
-    openReceiptPreview,
-    closeReceiptPreview,
-    openSecurityVaultModal,
-    closeSecurityVaultModal,
-    openDashboardCustomizer,
-    closeDashboardCustomizer,
-    closeAllModals,
+    themeMode, isDark, setThemeMode, cycleThemeMode,
+    activeTab, previousTab, customizationTab, settingsTab, selectedAccountId, includeChildAccountsInView,
+    isIpadSidebarOpen, isMobileSettingsSheetOpen,
+    isQuickTxModalOpen, editingTransactionId, quickTxInitialType, quickTxFromAccountId, quickTxToAccountId,
+    isCommandPaletteOpen, isBudgetModalOpen, editingBudgetId,
+    isAccountModalOpen, editingAccountId, accountModalParentId,
+    isRecurringModalOpen, editingRecurringRuleId, recurringModalInitialKind,
+    previewReceiptTxId, inspectedTransactionId, isSecurityVaultModalOpen, isDashboardCustomizerOpen,
+    hasAnyOpenModal,
+    openAllTransactions, closeAllTransactions, openTransactionDetail, closeTransactionDetail,
+    openCustomization, openSettings, openQuickTransaction, openEditTransaction, closeQuickTransaction,
+    openBudgetModal, openAccountModal, openRecurringModal, closeRecurringModal,
+    openReceiptPreview, closeReceiptPreview, openSecurityVaultModal, closeSecurityVaultModal,
+    openDashboardCustomizer, closeDashboardCustomizer, closeAllModals,
   };
 });

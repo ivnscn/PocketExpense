@@ -1,12 +1,13 @@
-import { computed, onMounted, onUnmounted } from 'vue';
+import { computed, onMounted, onUnmounted, watch } from 'vue';
 import {
   BarChart3,
   Home,
   Landmark,
+  Palette,
   Repeat,
-  SlidersHorizontal,
   Target,
 } from 'lucide-vue-next';
+import { useMultiSelection } from '@/composables/useMultiSelection';
 import { useAuthStore } from '@/stores/auth';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore, type NavTab } from '@/stores/ui';
@@ -17,7 +18,7 @@ export const NAV_ITEMS: ReadonlyArray<{ id: NavTab; label: string; icon: typeof 
   { id: 'analytics', label: 'Analisi', icon: BarChart3 },
   { id: 'budgets', label: 'Budget', icon: Target },
   { id: 'accounts', label: 'Conti', icon: Landmark },
-  { id: 'settings', label: 'Personalizza', icon: SlidersHorizontal },
+  { id: 'customize', label: 'Personalizza', icon: Palette },
 ];
 
 function isInputFocused(target: EventTarget | null): boolean {
@@ -30,6 +31,28 @@ export function useKeyboardShortcuts() {
   const authStore = useAuthStore();
   const financeStore = useFinanceStore();
   const uiStore = useUiStore();
+  const multiSelection = useMultiSelection();
+
+  watch(
+    () => uiStore.activeTab,
+    () => {
+      multiSelection.clearSelection();
+    },
+  );
+
+  watch(
+    () => uiStore.selectedAccountId,
+    () => {
+      multiSelection.closeContextMenu();
+    },
+  );
+
+  watch(
+    () => uiStore.customizationTab,
+    () => {
+      multiSelection.clearSelection();
+    },
+  );
 
   const isOffline = computed(
     () => !financeStore.syncStatus.isOnline || financeStore.syncStatus.state === 'offline',
@@ -59,7 +82,35 @@ export function useKeyboardShortcuts() {
     if (!authStore.isAuthenticated || e.defaultPrevented) return;
 
     if (e.key === 'Escape') {
-      uiStore.closeAllModals();
+      if (multiSelection.contextMenu.value?.open) {
+        e.preventDefault();
+        multiSelection.closeContextMenu();
+        return;
+      }
+      if (multiSelection.confirmDeleteState.value) {
+        e.preventDefault();
+        multiSelection.cancelDeleteConfirmation();
+        return;
+      }
+      if (multiSelection.deleteGuardState.value) {
+        e.preventDefault();
+        multiSelection.closeDeleteGuard();
+        return;
+      }
+      if (multiSelection.taxonomyEditorState.value.open) {
+        e.preventDefault();
+        multiSelection.closeTaxonomyEditor();
+        return;
+      }
+      if (uiStore.hasAnyOpenModal) {
+        e.preventDefault();
+        uiStore.closeAllModals();
+        return;
+      }
+      if (multiSelection.hasSelection.value) {
+        e.preventDefault();
+        multiSelection.clearSelection();
+      }
       return;
     }
 

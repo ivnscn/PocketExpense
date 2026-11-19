@@ -8,6 +8,7 @@ export {
   deriveRecoveryKeyString,
   encryptString,
   generateSaltBase64,
+  getActiveExportableMasterKey,
   getActiveVaultKey,
   importRecoveryKeyAsNonExtractable,
   isEncryptedString,

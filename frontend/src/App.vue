@@ -15,7 +15,12 @@ import ReceiptPreviewModal from '@/components/ReceiptPreviewModal.vue';
 import RecurringRuleModal from '@/components/RecurringRuleModal.vue';
 import RecurringView from '@/components/RecurringView.vue';
 import SecurityVaultModal from '@/components/SecurityVaultModal.vue';
+import SettingsView from '@/components/SettingsView.vue';
 import TransactionFeedCard from '@/components/TransactionFeedCard.vue';
+import TransactionsView from '@/components/TransactionsView.vue';
+import TransactionDetailModal from '@/components/transactions/TransactionDetailModal.vue';
+import FloatingBatchActionBar from '@/components/ui/FloatingBatchActionBar.vue';
+import LiquidContextMenu from '@/components/ui/LiquidContextMenu.vue';
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts';
 import { useAuthStore } from '@/stores/auth';
 import { useUiStore } from '@/stores/ui';
@@ -46,6 +51,7 @@ const { isOffline, isSyncingOrPending, syncLabel, selectNavTab } = useKeyboardSh
 
       <main class="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 xl:px-8 py-5 sm:py-6 pb-28 md:pb-8">
         <DashboardView v-if="uiStore.activeTab === 'home'" />
+        <TransactionsView v-else-if="uiStore.activeTab === 'transactions'" />
         <RecurringView v-else-if="uiStore.activeTab === 'recurring'" />
         <AnalyticsView v-else-if="uiStore.activeTab === 'analytics'" />
 
@@ -55,10 +61,11 @@ const { isOffline, isSyncingOrPending, syncLabel, selectNavTab } = useKeyboardSh
 
         <div v-else-if="uiStore.activeTab === 'accounts'" class="max-w-4xl mx-auto space-y-5">
           <AccountsOverviewCard />
-          <TransactionFeedCard />
+          <TransactionFeedCard :dashboard-limit="8" />
         </div>
 
-        <CustomizationView v-else-if="uiStore.activeTab === 'settings'" class="max-w-5xl mx-auto" />
+        <CustomizationView v-else-if="uiStore.activeTab === 'customize'" class="max-w-5xl mx-auto" />
+        <SettingsView v-else-if="uiStore.activeTab === 'settings'" class="max-w-5xl mx-auto" />
       </main>
     </div>
 
@@ -66,8 +73,11 @@ const { isOffline, isSyncingOrPending, syncLabel, selectNavTab } = useKeyboardSh
     <CommandPaletteModal />
     <BudgetAccountModals />
     <RecurringRuleModal />
+    <TransactionDetailModal />
     <ReceiptPreviewModal />
     <SecurityVaultModal />
     <DashboardCustomizerModal />
+    <FloatingBatchActionBar />
+    <LiquidContextMenu />
   </div>
 </template>

@@ -6,11 +6,11 @@ import {
   ArrowUpRight,
   LayoutGrid,
   Moon,
+  Palette,
   Paperclip,
   Repeat,
   Search,
-  ShieldCheck,
-  SlidersHorizontal,
+  Settings,
   Sun,
   Target,
   X,
@@ -115,10 +115,10 @@ const quickActions = computed(() => [
   },
   {
     id: 'vault',
-    label: 'Sicurezza E2EE',
-    icon: ShieldCheck,
+    label: 'Impostazioni',
+    icon: Settings,
     iconClass: 'text-[#0D9488]',
-    run: () => { uiStore.isCommandPaletteOpen = false; uiStore.openSecurityVaultModal(); },
+    run: () => { uiStore.isCommandPaletteOpen = false; uiStore.openSettings('security'); },
   },
   {
     id: 'home-layout',
@@ -134,7 +134,7 @@ const quickActions = computed(() => [
   {
     id: 'customize',
     label: 'Personalizza',
-    icon: SlidersHorizontal,
+    icon: Palette,
     iconClass: 'text-[#0066FF]',
     run: () => { uiStore.isCommandPaletteOpen = false; uiStore.openCustomization('categories'); },
   },
@@ -142,9 +142,7 @@ const quickActions = computed(() => [
 
 function selectTransaction(tx: Transaction): void {
   uiStore.isCommandPaletteOpen = false;
-  if (tx.receipt) { uiStore.openReceiptPreview(tx.id); return; }
-  uiStore.activeTab = 'home';
-  if (tx.account) uiStore.selectedAccountId = tx.account;
+  uiStore.openTransactionDetail(tx.id);
 }
 </script>
 

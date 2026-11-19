@@ -1,13 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import {
-  Archive,
-  ArchiveRestore,
-  ChevronDown,
-  ChevronUp,
-  Pencil,
-  Trash2,
-} from 'lucide-vue-next';
+import { Check, ChevronDown, ChevronUp } from 'lucide-vue-next';
+import { useMultiSelection } from '@/composables/useMultiSelection';
 import { useFinanceStore } from '@/stores/finance';
 import type {
   Category,
@@ -28,11 +22,16 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'move', id: string, direction: -1 | 1): void;
   (e: 'edit', id: string): void;
-  (e: 'toggle-archive', id: string): void;
-  (e: 'delete', id: string, name: string): void;
 }>();
 
 const financeStore = useFinanceStore();
+const {
+  isItemSelected,
+  isItemHighlighted,
+  handleItemPointerDown,
+  handleItemClick,
+  handleItemContextMenu,
+} = useMultiSelection();
 
 function directionBadge(dir: CategoryType): { text: string; toneClass: string } {
   if (dir === 'income') return { text: 'Entrata', toneClass: 'bg-[#0D9488]/12 text-[#0D9488]' };
@@ -90,6 +89,8 @@ const rows = computed(() => {
   });
 });
 
+const orderedRowIds = computed(() => rows.value.map((r) => r.id));
+
 const emptyLabel = computed(() => {
   if (props.tab === 'categories') return 'Nessuna categoria trovata';
   if (props.tab === 'account_types') return 'Nessun tipo di conto trovato';
@@ -107,19 +108,46 @@ const emptyLabel = computed(() => {
       <div
         v-for="(row, idx) in rows"
         :key="row.id"
-        class="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3"
+        role="button"
+        tabindex="0"
+        :aria-selected="isItemSelected(tab, row.id)"
+        :data-selected="isItemSelected(tab, row.id) || undefined"
+        class="select-none cursor-pointer w-[calc(100%+1rem)] -mx-2 px-2 py-3 rounded-2xl flex items-center justify-between gap-3 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]"
+        :class="[
+          isItemHighlighted(tab, row.id)
+            ? 'bg-[#0066FF]/[0.08] dark:bg-[#3B82F6]/[0.15] ring-[1.5px] ring-inset ring-[#0066FF]/60 dark:ring-[#3B82F6]/70 shadow-[0_2px_10px_rgba(0,102,255,0.08)]'
+            : 'hover:bg-[var(--surface-subtle)]/55 active:scale-[0.995]',
+          row.archived && !isItemHighlighted(tab, row.id) ? 'opacity-70' : '',
+        ]"
+        @pointerdown="handleItemPointerDown(tab, row.id, $event)"
+        @click="handleItemClick(tab, row.id, $event, orderedRowIds, () => emit('edit', row.id))"
+        @contextmenu="handleItemContextMenu(tab, row.id, $event)"
+        @keydown.enter.self="emit('edit', row.id)"
+        @keydown.space.self.prevent="emit('edit', row.id)"
       >
         <div class="flex items-center gap-3 min-w-0">
           <div
-            class="h-10 w-10 rounded-2xl flex items-center justify-center shrink-0"
+            class="relative h-10 w-10 rounded-2xl flex items-center justify-center shrink-0"
             :style="{ backgroundColor: `${row.color}1A`, color: row.color }"
           >
             <component :is="resolveCategoryIcon(row.icon)" class="h-4.5 w-4.5" />
+            <span
+              v-if="isItemSelected(tab, row.id)"
+              class="absolute -bottom-0.5 -right-0.5 h-4 w-4 rounded-full bg-[#0066FF] dark:bg-[#3B82F6] text-white ring-2 ring-[var(--card-surface)] flex items-center justify-center shadow-xs"
+            >
+              <Check class="h-2.5 w-2.5 stroke-[3]" />
+            </span>
           </div>
 
           <div class="min-w-0">
             <div class="flex items-center flex-wrap gap-1.5">
               <span class="text-sm font-semibold text-[var(--ink-primary)] truncate">{{ row.name }}</span>
+              <span
+                v-if="row.archived"
+                class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--surface-subtle)] text-[var(--ink-muted)]"
+              >
+                Archiviato
+              </span>
               <span
                 v-for="(badge, bIdx) in row.badges"
                 :key="bIdx"
@@ -133,55 +161,24 @@ const emptyLabel = computed(() => {
           </div>
         </div>
 
-        <div class="flex items-center gap-1 shrink-0">
-          <template v-if="canReorder">
-            <button
-              type="button"
-              aria-label="Sposta su"
-              :disabled="idx === 0"
-              class="tactile-btn h-9 w-8 rounded-lg flex items-center justify-center text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] disabled:opacity-30"
-              @click="emit('move', row.id, -1)"
-            >
-              <ChevronUp class="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Sposta giù"
-              :disabled="idx === rows.length - 1"
-              class="tactile-btn h-9 w-8 rounded-lg flex items-center justify-center text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] disabled:opacity-30"
-              @click="emit('move', row.id, 1)"
-            >
-              <ChevronDown class="h-4 w-4" />
-            </button>
-          </template>
-
+        <div v-if="canReorder" class="flex items-center gap-1 shrink-0" @click.stop>
           <button
             type="button"
-            aria-label="Modifica"
-            class="tactile-btn h-10 w-10 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-secondary)] hover:text-[#0066FF]"
-            @click="emit('edit', row.id)"
+            aria-label="Sposta su"
+            :disabled="idx === 0"
+            class="tactile-btn h-9 w-8 rounded-lg flex items-center justify-center text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] disabled:opacity-30"
+            @click="emit('move', row.id, -1)"
           >
-            <Pencil class="h-4 w-4" />
+            <ChevronUp class="h-4 w-4" />
           </button>
-
           <button
             type="button"
-            :aria-label="row.archived ? 'Ripristina' : 'Archivia'"
-            :title="row.archived ? 'Ripristina' : 'Archivia'"
-            class="tactile-btn h-10 w-10 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-muted)] hover:text-[#D97706]"
-            @click="emit('toggle-archive', row.id)"
+            aria-label="Sposta giù"
+            :disabled="idx === rows.length - 1"
+            class="tactile-btn h-9 w-8 rounded-lg flex items-center justify-center text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] disabled:opacity-30"
+            @click="emit('move', row.id, 1)"
           >
-            <ArchiveRestore v-if="row.archived" class="h-4 w-4 text-[#0D9488]" />
-            <Archive v-else class="h-4 w-4" />
-          </button>
-
-          <button
-            type="button"
-            aria-label="Elimina"
-            class="tactile-btn h-10 w-10 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-muted)] hover:text-[#E11D48] hover:bg-[#E11D48]/10"
-            @click="emit('delete', row.id, row.name)"
-          >
-            <Trash2 class="h-4 w-4" />
+            <ChevronDown class="h-4 w-4" />
           </button>
         </div>
       </div>

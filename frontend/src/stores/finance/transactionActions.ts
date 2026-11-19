@@ -85,6 +85,95 @@ export function createTransactionActions(deps: {
     return record;
   }
 
+  async function updateTransaction(
+    id: string,
+    input: {
+      account: string;
+      to_account?: string;
+      category?: string;
+      type: TransactionType;
+      expenseType?: string;
+      tags?: string[];
+      amountCents: number;
+      dateIso?: string;
+      note?: string;
+      receiptBlob?: Blob;
+      receiptFileName?: string;
+    },
+  ): Promise<Transaction | null> {
+    const existing = await db.transactions.get(id);
+    if (!existing) return null;
+
+    const safeAmount = validatePositiveCents(input.amountCents);
+    const nowIso = new Date().toISOString();
+    const dateIso = input.dateIso || existing.date || nowIso;
+    const localReceiptMarker = input.receiptBlob
+      ? input.receiptFileName?.trim() ||
+        (input.receiptBlob.type === 'application/pdf' ? 'ricevuta_locale.pdf' : 'ricevuta_locale.jpg')
+      : existing.receipt;
+
+    const normalizedExpenseType = input.type === 'transfer' ? '' : (input.expenseType ?? '');
+    const normalizedTags =
+      input.type === 'transfer' ? [] : Array.from(new Set((input.tags ?? []).filter(Boolean)));
+
+    const updated: Transaction = {
+      ...existing,
+      account: input.account,
+      to_account: input.type === 'transfer' ? (input.to_account ?? '') : '',
+      category: input.type === 'transfer' ? '' : (input.category ?? ''),
+      type: input.type,
+      expense_type: normalizedExpenseType,
+      tags: normalizedTags,
+      amount: safeAmount,
+      date: dateIso,
+      note: (input.note ?? '').trim().slice(0, 240),
+      receipt: localReceiptMarker,
+      updated: nowIso,
+    };
+
+    await db.transactions.put(updated);
+    await syncEngine.enqueueMutation({
+      id: existing.id,
+      collection: 'transactions',
+      operation: 'update',
+      payload: {
+        account: updated.account,
+        to_account: updated.to_account,
+        category: updated.category,
+        type: updated.type,
+        expense_type: updated.expense_type ?? '',
+        tags: updated.tags ?? [],
+        amount: updated.amount,
+        date: updated.date,
+        note: updated.note,
+        foreign_amount_cents: updated.foreign_amount_cents ?? 0,
+        foreign_currency: updated.foreign_currency ?? '',
+      },
+      receiptBlob: input.receiptBlob,
+    });
+
+    await deps.loadFromDexie();
+    return updated;
+  }
+
+  async function duplicateTransaction(id: string): Promise<Transaction | null> {
+    const existing =
+      deps.transactions.value.find((t) => t.id === id) ?? (await db.transactions.get(id));
+    if (!existing) return null;
+
+    return createTransaction({
+      account: existing.account,
+      to_account: existing.to_account,
+      category: existing.category,
+      type: existing.type,
+      expenseType: existing.expense_type ?? '',
+      tags: existing.tags ?? [],
+      amountCents: existing.amount,
+      dateIso: new Date().toISOString(),
+      note: existing.note,
+    });
+  }
+
   async function getReceiptPreviewSource(txId: string): Promise<{
     url: string;
     isPdf: boolean;
@@ -138,24 +227,40 @@ export function createTransactionActions(deps: {
     };
   }
 
-  async function softDeleteTransaction(id: string): Promise<void> {
-    const existing = await db.transactions.get(id);
-    if (!existing) return;
+  async function softDeleteTransactions(ids: string[]): Promise<number> {
+    const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+    if (uniqueIds.length === 0) return 0;
 
     const deletedAt = new Date().toISOString();
-    await db.transactions.put({ ...existing, deleted_at: deletedAt, updated: deletedAt });
-    await syncEngine.enqueueMutation({
-      id,
-      collection: 'transactions',
-      operation: 'update',
-      payload: { deleted_at: deletedAt },
-    });
-    await deps.loadFromDexie();
+    let deletedCount = 0;
+
+    for (const id of uniqueIds) {
+      const existing = await db.transactions.get(id);
+      if (!existing || existing.deleted_at) continue;
+      await db.transactions.put({ ...existing, deleted_at: deletedAt, updated: deletedAt });
+      await syncEngine.enqueueMutation({
+        id,
+        collection: 'transactions',
+        operation: 'update',
+        payload: { deleted_at: deletedAt },
+      });
+      deletedCount += 1;
+    }
+
+    if (deletedCount > 0) await deps.loadFromDexie();
+    return deletedCount;
+  }
+
+  async function softDeleteTransaction(id: string): Promise<void> {
+    await softDeleteTransactions([id]);
   }
 
   return {
     createTransaction,
+    updateTransaction,
+    duplicateTransaction,
     getReceiptPreviewSource,
+    softDeleteTransactions,
     softDeleteTransaction,
   };
 }

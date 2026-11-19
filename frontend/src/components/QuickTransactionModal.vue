@@ -11,7 +11,7 @@ const uiStore = useUiStore();
 const desktopCurrencyRef = ref<InstanceType<typeof CurrencyInput> | null>(null);
 
 const {
-  txType, accountId, toAccountId, categoryId, expenseTypeId, note, dateStr,
+  editingTransaction, txType, accountId, toAccountId, categoryId, expenseTypeId, note, dateStr,
   receiptBlob, receiptFileName, desktopExpr, errorMsg, isSaving,
   availableCategories, availableExpenseTypes, accountOptions, toAccountOptions,
   categoryOptions, expenseTypeOptions, keypadDisplay,
@@ -29,6 +29,7 @@ const {
       @click.self="uiStore.closeQuickTransaction()"
     >
       <MobileTransactionSheet
+        :is-editing="Boolean(editingTransaction)"
         :tx-type="txType"
         :account-id="accountId"
         :to-account-id="toAccountId"
@@ -188,7 +189,7 @@ const {
             :disabled="isSaving"
             class="tactile-btn h-10 px-5 rounded-xl bg-[#0066FF] hover:bg-[#0057DB] dark:bg-[#3B82F6] text-white text-xs font-semibold shadow-md shadow-[#0066FF]/20 disabled:opacity-50"
           >
-            {{ isSaving ? 'Salvataggio...' : 'Salva' }}
+            {{ isSaving ? 'Salvataggio...' : editingTransaction ? 'Aggiorna' : 'Salva' }}
           </button>
         </div>
       </form>

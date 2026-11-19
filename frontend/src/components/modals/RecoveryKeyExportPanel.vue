@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { Check, Copy, Download, KeyRound, Lock } from 'lucide-vue-next';
+import { Check, Copy, Download, Eye, EyeOff, KeyRound, Lock } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 
 const props = defineProps<{ isOpen: boolean }>();
 
 const authStore = useAuthStore();
 const exportPasswordInput = ref('');
+const showPassword = ref(false);
 const revealedRecoveryKey = ref('');
 const copied = ref(false);
 const isBusy = ref(false);
@@ -17,6 +18,7 @@ watch(
   (open) => {
     if (!open) {
       exportPasswordInput.value = '';
+      showPassword.value = false;
       revealedRecoveryKey.value = '';
       copied.value = false;
       errorMsg.value = null;
@@ -30,7 +32,7 @@ async function handleExportRecoveryKey(): Promise<void> {
   copied.value = false;
 
   if (!exportPasswordInput.value) {
-    errorMsg.value = 'Inserisci la tua password per derivare la Recovery Key.';
+    errorMsg.value = 'Inserisci la passphrase del vault per derivare la Recovery Key.';
     return;
   }
 
@@ -87,17 +89,26 @@ function downloadRecoveryKey(): void {
     <form v-if="!revealedRecoveryKey" class="space-y-3" @submit.prevent="handleExportRecoveryKey">
       <div>
         <label class="block text-xs font-semibold text-[var(--ink-muted)] mb-1">
-          Conferma password per esportare la Recovery Key
+          Conferma Passphrase Vault / Password per esportare la Recovery Key
         </label>
         <div class="relative">
           <Lock class="h-4 w-4 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             v-model="exportPasswordInput"
-            type="password"
+            :type="showPassword ? 'text' : 'password'"
             autocomplete="current-password"
             placeholder="••••••••"
-            class="w-full h-11 pl-9 pr-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-sm text-[var(--ink-primary)]"
+            class="w-full h-11 pl-9 pr-11 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-sm text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[#0066FF]"
           />
+          <button
+            type="button"
+            :aria-label="showPassword ? 'Nascondi passphrase' : 'Mostra passphrase'"
+            class="absolute right-1.5 top-1/2 -translate-y-1/2 h-9 w-9 rounded-lg flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+            @click="showPassword = !showPassword"
+          >
+            <EyeOff v-if="showPassword" class="h-4 w-4" />
+            <Eye v-else class="h-4 w-4" />
+          </button>
         </div>
       </div>
 

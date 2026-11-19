@@ -9,6 +9,7 @@ const textDecoder = new TextDecoder();
 
 let activeSessionKey: CryptoKey | null = null;
 let activeSessionUserId: string | null = null;
+let activeEncryptedRecoveryKey: string | null = null;
 
 export function toOwnedBuffer(bytes: Uint8Array): ArrayBuffer {
   const buf = new ArrayBuffer(bytes.byteLength);
@@ -25,12 +26,19 @@ function bytesToBase64(bytes: Uint8Array): string {
 }
 
 function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
-  const binary = atob(b64);
-  const out = new Uint8Array(new ArrayBuffer(binary.length));
-  for (let i = 0; i < binary.length; i += 1) {
-    out[i] = binary.charCodeAt(i);
+  try {
+    const binary = atob(b64);
+    const out = new Uint8Array(new ArrayBuffer(binary.length));
+    for (let i = 0; i < binary.length; i += 1) {
+      out[i] = binary.charCodeAt(i);
+    }
+    return out;
+  } catch {
+    const encoded = textEncoder.encode(b64);
+    const out = new Uint8Array(new ArrayBuffer(encoded.byteLength));
+    out.set(encoded);
+    return out;
   }
-  return out;
 }
 
 function bytesToHex(bytes: Uint8Array): string {
@@ -163,9 +171,28 @@ export function getActiveVaultKey(expectedUserId?: string): CryptoKey | null {
   return activeSessionKey;
 }
 
-export async function saveVaultKey(userId: string, key: CryptoKey, salt: string): Promise<void> {
+export async function saveVaultKey(
+  userId: string,
+  key: CryptoKey,
+  salt: string,
+  recoveryKeyStr?: string,
+): Promise<void> {
   setActiveSessionVaultKey(userId, key);
-  await db.vault_keys.put({ userId, key, salt, updatedAt: new Date().toISOString() });
+  let encryptedRecoveryKey: string | undefined;
+  if (recoveryKeyStr) {
+    encryptedRecoveryKey = await encryptString(recoveryKeyStr, key);
+  } else {
+    const existing = await db.vault_keys.get(userId);
+    encryptedRecoveryKey = existing?.encryptedRecoveryKey;
+  }
+  activeEncryptedRecoveryKey = encryptedRecoveryKey ?? null;
+  await db.vault_keys.put({
+    userId,
+    key,
+    salt,
+    encryptedRecoveryKey,
+    updatedAt: new Date().toISOString(),
+  });
 }
 
 export async function restoreVaultKey(userId: string): Promise<CryptoKey | null> {
@@ -173,13 +200,35 @@ export async function restoreVaultKey(userId: string): Promise<CryptoKey | null>
   const entry = await db.vault_keys.get(userId);
   if (entry?.key) {
     setActiveSessionVaultKey(userId, entry.key);
+    activeEncryptedRecoveryKey = entry.encryptedRecoveryKey ?? null;
     return entry.key;
   }
   return null;
 }
 
+export async function getActiveExportableMasterKey(userId?: string): Promise<string | null> {
+  const key = getActiveVaultKey(userId);
+  if (!key) return null;
+
+  let wrapped = activeEncryptedRecoveryKey;
+  if (!wrapped && (userId || activeSessionUserId)) {
+    const targetId = userId || activeSessionUserId || '';
+    const entry = await db.vault_keys.get(targetId);
+    wrapped = entry?.encryptedRecoveryKey ?? null;
+    activeEncryptedRecoveryKey = wrapped;
+  }
+  if (!wrapped || !isEncryptedString(wrapped)) return null;
+
+  try {
+    return await decryptString(wrapped, key);
+  } catch {
+    return null;
+  }
+}
+
 export async function clearSessionVaultKey(): Promise<void> {
   activeSessionKey = null;
   activeSessionUserId = null;
+  activeEncryptedRecoveryKey = null;
   await db.vault_keys.clear();
 }

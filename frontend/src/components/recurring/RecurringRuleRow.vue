@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Check, Pause, Pencil, Play, Trash2 } from 'lucide-vue-next';
+import { Check } from 'lucide-vue-next';
+import { useMultiSelection } from '@/composables/useMultiSelection';
 import { formatCentsToEUR, formatForeignCents } from '@/domain/money';
 import { diffDaysFromToday } from '@/domain/recurrence';
 import { useFinanceStore } from '@/stores/finance';
@@ -10,6 +11,7 @@ import { resolveCategoryIcon } from '@/utils/icons';
 
 const props = defineProps<{
   rule: RecurringRule;
+  orderedIds?: ReadonlyArray<string>;
 }>();
 
 const emit = defineEmits<{
@@ -18,6 +20,16 @@ const emit = defineEmits<{
 
 const financeStore = useFinanceStore();
 const uiStore = useUiStore();
+const {
+  isItemSelected,
+  isItemHighlighted,
+  handleItemPointerDown,
+  handleItemClick,
+  handleItemContextMenu,
+} = useMultiSelection();
+
+const isSelected = computed(() => isItemSelected('recurring', props.rule.id));
+const isHighlighted = computed(() => isItemHighlighted('recurring', props.rule.id));
 
 function kindLabel(kind: RecurringKind): string {
   switch (kind) {
@@ -87,15 +99,43 @@ const account = computed(() => financeStore.accountById.get(props.rule.account))
 
 <template>
   <div
-    class="py-3.5 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-    :class="{ 'opacity-60': !rule.active }"
+    role="button"
+    tabindex="0"
+    :aria-selected="isSelected"
+    :data-selected="isSelected || undefined"
+    class="select-none cursor-pointer w-[calc(100%+1rem)] -mx-2 px-2 py-3.5 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]"
+    :class="[
+      isHighlighted
+        ? 'bg-[#0066FF]/[0.08] dark:bg-[#3B82F6]/[0.15] ring-[1.5px] ring-inset ring-[#0066FF]/60 dark:ring-[#3B82F6]/70 shadow-[0_2px_10px_rgba(0,102,255,0.08)]'
+        : 'hover:bg-[var(--surface-subtle)]/55 active:scale-[0.995]',
+      !rule.active && !isHighlighted ? 'opacity-65' : '',
+    ]"
+    @pointerdown="handleItemPointerDown('recurring', rule.id, $event)"
+    @click="
+      handleItemClick(
+        'recurring',
+        rule.id,
+        $event,
+        orderedIds ?? [rule.id],
+        () => uiStore.openRecurringModal(rule.id),
+      )
+    "
+    @contextmenu="handleItemContextMenu('recurring', rule.id, $event)"
+    @keydown.enter.self="uiStore.openRecurringModal(rule.id)"
+    @keydown.space.self.prevent="uiStore.openRecurringModal(rule.id)"
   >
     <div class="flex items-start sm:items-center gap-3.5 min-w-0">
       <div
-        class="h-11 w-11 rounded-2xl flex items-center justify-center shrink-0"
+        class="relative h-11 w-11 rounded-2xl flex items-center justify-center shrink-0"
         :style="{ backgroundColor: `${category?.color || '#0066FF'}1A`, color: category?.color || '#0066FF' }"
       >
         <component :is="resolveCategoryIcon(category?.icon)" class="h-5 w-5" />
+        <span
+          v-if="isSelected"
+          class="absolute -bottom-0.5 -right-0.5 h-4 w-4 rounded-full bg-[#0066FF] dark:bg-[#3B82F6] text-white ring-2 ring-[var(--card-surface)] flex items-center justify-center shadow-xs"
+        >
+          <Check class="h-2.5 w-2.5 stroke-[3]" />
+        </span>
       </div>
 
       <div class="min-w-0 space-y-1">
@@ -132,6 +172,16 @@ const account = computed(() => financeStore.accountById.get(props.rule.account))
     </div>
 
     <div class="flex items-center justify-between sm:justify-end gap-3 shrink-0 pl-14 sm:pl-0">
+      <button
+        v-if="!rule.auto_post && rule.active && countdown.isDue"
+        type="button"
+        class="tactile-btn h-9 px-3 rounded-full bg-[#0066FF] text-white text-xs font-semibold inline-flex items-center gap-1"
+        @click.stop="emit('run-due', rule.id)"
+      >
+        <Check class="h-3.5 w-3.5" />
+        <span>Conferma</span>
+      </button>
+
       <div class="flex flex-col sm:items-end gap-1">
         <span
           class="tabular-nums text-sm sm:text-base font-bold"
@@ -142,44 +192,6 @@ const account = computed(() => financeStore.accountById.get(props.rule.account))
         <span class="tabular-nums px-2 py-0.5 rounded-full text-[11px] font-semibold inline-flex items-center w-fit" :class="countdown.toneClass">
           {{ countdown.label }}
         </span>
-      </div>
-
-      <div class="flex items-center gap-1.5">
-        <button
-          v-if="!rule.auto_post && rule.active && countdown.isDue"
-          type="button"
-          class="tactile-btn h-9 px-3 rounded-full bg-[#0066FF] text-white text-xs font-semibold inline-flex items-center gap-1"
-          @click="emit('run-due', rule.id)"
-        >
-          <Check class="h-3.5 w-3.5" />
-          <span>Conferma</span>
-        </button>
-        <button
-          type="button"
-          :aria-label="rule.active ? 'Metti in pausa' : 'Riattiva'"
-          :title="rule.active ? 'Metti in pausa' : 'Riattiva'"
-          class="tactile-btn h-10 w-10 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-          @click="financeStore.toggleRecurringRuleActive(rule.id)"
-        >
-          <Pause v-if="rule.active" class="h-4 w-4" />
-          <Play v-else class="h-4 w-4 text-[#0D9488]" />
-        </button>
-        <button
-          type="button"
-          aria-label="Modifica ricorrenza"
-          class="tactile-btn h-10 w-10 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-          @click="uiStore.openRecurringModal(rule.id)"
-        >
-          <Pencil class="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          aria-label="Elimina ricorrenza"
-          class="tactile-btn h-10 w-10 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-muted)] hover:text-[#E11D48] hover:bg-[#E11D48]/10"
-          @click="financeStore.deleteRecurringRule(rule.id)"
-        >
-          <Trash2 class="h-4 w-4" />
-        </button>
       </div>
     </div>
   </div>

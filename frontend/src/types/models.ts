@@ -177,5 +177,48 @@ export interface VaultKeyEntry {
   userId: string;
   key: CryptoKey;
   salt: string;
+  encryptedRecoveryKey?: string;
   updatedAt: string;
+}
+
+export type PatScope = 'read_only' | 'read_write';
+
+export interface PersonalAccessTokenRecord {
+  id: string;
+  user: string;
+  name: string;
+  token_prefix: string;
+  scope: PatScope;
+  expires_at: string;
+  last_used_at: string;
+  revoked: boolean;
+  created: string;
+  updated: string;
+}
+
+export interface OAuthProviderInfo {
+  name: string;
+  displayName: string;
+}
+
+export interface McpCredentialBundle {
+  schema_version: 1;
+  generated_at: string;
+  pocketbase_url: string;
+  user_id: string;
+  user_email: string;
+  auth: {
+    type: 'personal_access_token';
+    token: string;
+    token_prefix: string;
+    scope: PatScope;
+    expires_at: string | null;
+  };
+  zero_knowledge_vault: {
+    cipher: 'AES-256-GCM';
+    cipher_prefix: 'enc:v1:';
+    vault_key: string;
+    crypto_salt: string;
+    e2ee_verifier: string;
+  };
 }

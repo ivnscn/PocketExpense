@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { Plus, RefreshCw, Repeat } from 'lucide-vue-next';
 import RecurringRuleRow from '@/components/recurring/RecurringRuleRow.vue';
 import RecurringSummaryStrip from '@/components/recurring/RecurringSummaryStrip.vue';
+import { useMultiSelection } from '@/composables/useMultiSelection';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
 import type { RecurringRule } from '@/types/models';
@@ -11,6 +12,7 @@ type FilterTab = 'all' | 'subscription' | 'direct_debit' | 'recurring_income' | 
 
 const financeStore = useFinanceStore();
 const uiStore = useUiStore();
+const { clearSelection } = useMultiSelection();
 
 const activeFilter = ref<FilterTab>('all');
 const isRunningDue = ref(false);
@@ -39,6 +41,8 @@ const filteredRules = computed<RecurringRule[]>(() => {
       return list;
   }
 });
+
+const orderedRuleIds = computed(() => filteredRules.value.map((r) => r.id));
 
 async function handleRunDue(ruleId?: string): Promise<void> {
   if (isRunningDue.value) return;
@@ -76,7 +80,7 @@ async function handleRunDue(ruleId?: string): Promise<void> {
                 ? 'bg-[#0066FF] text-white'
                 : 'bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
             "
-            @click="activeFilter = tab.id"
+            @click="activeFilter = tab.id; clearSelection()"
           >
             {{ tab.label }}
           </button>
@@ -142,6 +146,7 @@ async function handleRunDue(ruleId?: string): Promise<void> {
           v-for="rule in filteredRules"
           :key="rule.id"
           :rule="rule"
+          :ordered-ids="orderedRuleIds"
           @run-due="handleRunDue"
         />
       </div>

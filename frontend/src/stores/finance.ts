@@ -138,6 +138,7 @@ export const useFinanceStore = defineStore('finance', () => {
   const activeAccounts = computed(() => accounts.value.filter((a) => !a.archived));
   const archivedAccounts = computed(() => accounts.value.filter((a) => a.archived));
   const activeBudgets = computed(() => budgets.value.filter((b) => !b.archived));
+  const archivedBudgets = computed(() => budgets.value.filter((b) => Boolean(b.archived)));
 
   const accountTypeById = computed(() => toIdMap(accountTypes.value));
   const accountTypeByCode = computed(() => {
@@ -171,7 +172,7 @@ export const useFinanceStore = defineStore('finance', () => {
   });
 
   const budgetRecurringMetrics = useBudgetRecurringMetrics({
-    activeBudgets, transactions, recurringRules, accountById, categoryById, transactionTypeById,
+    activeBudgets, archivedBudgets, transactions, recurringRules, accountById, categoryById, transactionTypeById,
   });
 
   const txActions = createTransactionActions({ transactions, loadFromDexie });
@@ -194,7 +195,7 @@ export const useFinanceStore = defineStore('finance', () => {
     accountTypes, transactionTypes, accounts, categories, transactions, budgets, recurringRules,
     pendingOutboxIds, selectedExpenseTypeId, syncStatus,
     activeAccountTypes, archivedAccountTypes, activeTransactionTypes, archivedTransactionTypes,
-    activeCategories, archivedCategories, activeAccounts, archivedAccounts, activeBudgets,
+    activeCategories, archivedCategories, activeAccounts, archivedAccounts, activeBudgets, archivedBudgets,
     accountTypeById, accountTypeByCode, transactionTypeById, categoryById, accountById, recurringRuleById,
     resolveAccountType, isAccountIncludedInNetWorth,
     ...analyticsMetrics,

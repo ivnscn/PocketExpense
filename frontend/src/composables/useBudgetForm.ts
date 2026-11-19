@@ -1,5 +1,6 @@
 import { computed, ref, watch } from 'vue';
 import { type GlassSelectOption } from '@/components/ui/GlassSelect.vue';
+import { useMultiSelection } from '@/composables/useMultiSelection';
 import { formatCentsToInputString, parseCurrencyInputToCents } from '@/domain/money';
 import { defaultMonthRange } from '@/domain/recurrence';
 import { useFinanceStore } from '@/stores/finance';
@@ -24,6 +25,7 @@ export const BUDGET_PERIOD_OPTIONS: ReadonlyArray<GlassSelectOption<BudgetPeriod
 export function useBudgetForm() {
   const financeStore = useFinanceStore();
   const uiStore = useUiStore();
+  const { requestDeleteConfirmation } = useMultiSelection();
 
   const budgetName = ref('');
   const budgetScope = ref<BudgetScopeType>('single_category');
@@ -157,16 +159,28 @@ export function useBudgetForm() {
     closeBudgetModal();
   }
 
-  async function handleDeleteEditingBudget(): Promise<void> {
+  const isEditingArchived = computed(() => Boolean(editingBudget.value?.archived));
+
+  async function handleToggleArchiveEditingBudget(): Promise<void> {
     if (!editingBudget.value) return;
-    await financeStore.deleteBudget(editingBudget.value.id);
+    const budgetId = editingBudget.value.id;
+    await financeStore.toggleArchiveBudget(budgetId);
     closeBudgetModal();
+  }
+
+  function handleDeleteEditingBudget(): void {
+    if (!editingBudget.value) return;
+    const budgetId = editingBudget.value.id;
+    closeBudgetModal();
+    requestDeleteConfirmation('budgets', [budgetId]);
   }
 
   return {
     uiStore, budgetName, budgetScope, budgetCategoryId, budgetCategoryIds, budgetExpenseTypeId,
     budgetLimitInput, budgetPeriod, budgetStartDate, budgetEndDate, budgetRollover, budgetError,
     expenseCategories, budgetCategoryOptions, budgetExpenseTypeOptions, editingBudget,
-    toggleMultiCategory, closeBudgetModal, submitBudget, handleDeleteEditingBudget,
+    isEditingArchived,
+    toggleMultiCategory, closeBudgetModal, submitBudget,
+    handleToggleArchiveEditingBudget, handleDeleteEditingBudget,
   };
 }

@@ -6,6 +6,7 @@ import type { Category, CustomTransactionType, TransactionType } from '@/types/m
 import { resolveCategoryIcon } from '@/utils/icons';
 
 defineProps<{
+  isEditing?: boolean;
   txType: TransactionType;
   accountId: string;
   toAccountId: string;
@@ -54,7 +55,7 @@ const emit = defineEmits<{
           v-for="tab in (['expense', 'income', 'transfer'] as const)"
           :key="tab"
           type="button"
-          class="h-9 rounded-xl text-xs font-semibold transition-colors"
+          class="min-h-[44px] h-11 rounded-xl text-xs font-semibold transition-colors"
           :class="
             txType === tab
               ? 'bg-[var(--card-surface)] text-[var(--ink-primary)] shadow-xs'
@@ -68,7 +69,7 @@ const emit = defineEmits<{
       <button
         type="button"
         aria-label="Chiudi"
-        class="h-9 w-9 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-muted)]"
+        class="h-11 w-11 rounded-full bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-muted)] shrink-0"
         @click="emit('close')"
       >
         <X class="h-4 w-4" />
@@ -89,7 +90,7 @@ const emit = defineEmits<{
         v-for="cat in availableCategories"
         :key="cat.id"
         type="button"
-        class="tactile-btn shrink-0 h-10 px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border"
+        class="tactile-btn shrink-0 min-h-[44px] h-11 px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border"
         :class="
           categoryId === cat.id
             ? 'bg-[#0066FF] text-white border-[#0066FF]'
@@ -108,11 +109,11 @@ const emit = defineEmits<{
 
     <div
       v-if="txType !== 'transfer' && availableExpenseTypes.length > 0"
-      class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1"
+      class="flex items-center gap-2 overflow-x-auto no-scrollbar py-1"
     >
       <button
         type="button"
-        class="tactile-btn shrink-0 h-8 px-3 rounded-full text-[11px] font-semibold border transition-colors"
+        class="tactile-btn shrink-0 min-h-[44px] h-11 px-3.5 rounded-full text-[11px] font-semibold border transition-colors"
         :class="
           expenseTypeId === ''
             ? 'bg-[var(--ink-primary)] text-[var(--card-surface)] border-transparent'
@@ -126,7 +127,7 @@ const emit = defineEmits<{
         v-for="t in availableExpenseTypes"
         :key="t.id"
         type="button"
-        class="tactile-btn shrink-0 h-8 px-3 rounded-full text-[11px] font-semibold border flex items-center gap-1 transition-colors"
+        class="tactile-btn shrink-0 min-h-[44px] h-11 px-3.5 rounded-full text-[11px] font-semibold border flex items-center gap-1 transition-colors"
         :style="
           expenseTypeId === t.id
             ? { backgroundColor: t.color || '#0066FF', color: '#FFFFFF', borderColor: t.color || '#0066FF' }
@@ -147,7 +148,7 @@ const emit = defineEmits<{
       <GlassSelect
         :model-value="accountId"
         :options="accountOptions"
-        size="sm"
+        size="md"
         aria-label="Conto"
         :min-popover-width="230"
         @update:model-value="emit('update:accountId', $event)"
@@ -156,7 +157,7 @@ const emit = defineEmits<{
         v-if="txType === 'transfer'"
         :model-value="toAccountId"
         :options="toAccountOptions"
-        size="sm"
+        size="md"
         aria-label="Conto di destinazione"
         :min-popover-width="230"
         @update:model-value="emit('update:toAccountId', $event)"
@@ -166,7 +167,7 @@ const emit = defineEmits<{
         :value="note"
         type="text"
         placeholder="Nota (es. Esselunga)"
-        class="h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs text-[var(--ink-primary)]"
+        class="min-h-[44px] h-11 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs text-[var(--ink-primary)]"
         @input="emit('update:note', ($event.target as HTMLInputElement).value)"
       />
     </div>
@@ -176,14 +177,14 @@ const emit = defineEmits<{
         :value="note"
         type="text"
         placeholder="Nota giroconto"
-        class="w-full h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs text-[var(--ink-primary)]"
+        class="w-full min-h-[44px] h-11 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs text-[var(--ink-primary)]"
         @input="emit('update:note', ($event.target as HTMLInputElement).value)"
       />
     </div>
 
     <div class="mt-2 flex items-center gap-2">
       <label
-        class="tactile-btn flex-1 h-10 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-medium text-[var(--ink-secondary)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+        class="tactile-btn flex-1 min-h-[44px] h-11 px-3 rounded-xl bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-medium text-[var(--ink-secondary)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
       >
         <Paperclip class="h-3.5 w-3.5 shrink-0" />
         <span class="truncate">{{ receiptFileName || 'Allega ricevuta (foto o PDF)' }}</span>
@@ -198,7 +199,7 @@ const emit = defineEmits<{
         v-if="receiptBlob"
         type="button"
         aria-label="Rimuovi ricevuta"
-        class="h-10 w-10 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-muted)] hover:text-[#E11D48] shrink-0"
+        class="h-11 w-11 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-muted)] hover:text-[#E11D48] shrink-0"
         @click="emit('clear-receipt')"
       >
         <X class="h-4 w-4" />
@@ -217,7 +218,7 @@ const emit = defineEmits<{
       class="tactile-btn mt-3 w-full h-12 rounded-2xl bg-[#0066FF] text-white font-semibold text-sm shadow-md shadow-[#0066FF]/20 disabled:opacity-50"
       @click="emit('submit')"
     >
-      {{ isSaving ? 'Salvataggio...' : 'Salva movimento' }}
+      {{ isSaving ? 'Salvataggio...' : isEditing ? 'Aggiorna movimento' : 'Salva movimento' }}
     </button>
   </div>
 </template>
