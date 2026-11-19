@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Pencil, Plus, Trash2 } from 'lucide-vue-next';
+import { Plus } from 'lucide-vue-next';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
 import { formatCentsToEUR } from '@/utils/currency';
@@ -96,11 +96,14 @@ const totalsSummary = computed(() => {
       </button>
     </div>
 
-    <div v-else class="space-y-4">
-      <div
+    <div v-else class="space-y-1.5">
+      <button
         v-for="item in financeStore.budgetProgressList"
         :key="item.budget.id"
-        class="space-y-2 group"
+        type="button"
+        :aria-label="`Modifica budget ${item.displayName}`"
+        class="block w-[calc(100%+1rem)] -mx-2 px-2 py-2.5 rounded-2xl text-left transition-colors hover:bg-[var(--surface-subtle)]/65 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF] space-y-2"
+        @click="uiStore.openBudgetModal(item.budget.id)"
       >
         <div class="flex items-center justify-between gap-3">
           <div class="flex items-center gap-2.5 min-w-0">
@@ -144,39 +147,18 @@ const totalsSummary = computed(() => {
             </div>
           </div>
 
-          <div class="flex items-center gap-2 shrink-0">
-            <div class="text-right tabular-nums">
-              <div class="text-sm font-semibold text-[var(--ink-primary)]">
-                {{ formatCentsToEUR(item.spentCents) }}
-                <span class="text-[var(--ink-muted)] font-normal">
-                  / {{ formatCentsToEUR(item.effectiveLimitCents) }}
-                </span>
-              </div>
-              <div
-                class="text-[11px] font-semibold"
-                :style="{ color: trackBarColor(item.thresholdState) }"
-              >
-                {{ item.percent }}%
-              </div>
+          <div class="text-right tabular-nums shrink-0">
+            <div class="text-sm font-semibold text-[var(--ink-primary)]">
+              {{ formatCentsToEUR(item.spentCents) }}
+              <span class="text-[var(--ink-muted)] font-normal">
+                / {{ formatCentsToEUR(item.effectiveLimitCents) }}
+              </span>
             </div>
-
-            <div class="flex items-center gap-1">
-              <button
-                type="button"
-                aria-label="Modifica budget"
-                class="tactile-btn h-8 w-8 rounded-full flex items-center justify-center text-[var(--ink-muted)] hover:text-[#0066FF] hover:bg-[#0066FF]/10"
-                @click="uiStore.openBudgetModal(item.budget.id)"
-              >
-                <Pencil class="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="Elimina budget"
-                class="tactile-btn h-8 w-8 rounded-full flex items-center justify-center text-[var(--ink-muted)] hover:text-[#E11D48] hover:bg-[#E11D48]/10"
-                @click="financeStore.deleteBudget(item.budget.id)"
-              >
-                <Trash2 class="h-3.5 w-3.5" />
-              </button>
+            <div
+              class="text-[11px] font-semibold"
+              :style="{ color: trackBarColor(item.thresholdState) }"
+            >
+              {{ item.percent }}%
             </div>
           </div>
         </div>
@@ -212,7 +194,7 @@ const totalsSummary = computed(() => {
             ({{ item.remainingDays }}g rimasti)
           </span>
         </div>
-      </div>
+      </button>
     </div>
   </section>
 </template>
