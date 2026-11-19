@@ -50,10 +50,8 @@ const displayedGroups = computed<TransactionDayGroup[]>(() => {
 </script>
 
 <template>
-  <section
-    class="rounded-3xl bg-transparent border-0 p-0 shadow-none md:bg-[var(--card-surface)] md:border md:border-[var(--card-border)] md:p-6 md:shadow-xs"
-  >
-    <div class="flex flex-wrap items-center justify-between gap-2.5 px-1 md:px-0 mb-3.5 md:mb-4">
+  <section class="fintech-card rounded-3xl p-5 sm:p-6">
+    <div class="flex flex-wrap items-center justify-between gap-2.5 mb-4">
       <div class="flex items-center gap-2.5">
         <h2 class="text-base font-semibold tracking-tight text-[var(--ink-primary)]">Transazioni</h2>
         <span class="tabular-nums text-xs font-medium text-[var(--ink-muted)]">
@@ -73,7 +71,7 @@ const displayedGroups = computed<TransactionDayGroup[]>(() => {
 
     <div
       v-if="displayedGroups.length === 0"
-      class="rounded-2xl p-6 text-center bg-[var(--card-surface)] border border-[var(--card-border)] md:bg-[var(--surface-subtle)] md:border-transparent"
+      class="rounded-2xl p-6 text-center bg-[var(--surface-subtle)]"
     >
       <p class="text-sm font-medium text-[var(--ink-secondary)]">
         {{
@@ -85,7 +83,7 @@ const displayedGroups = computed<TransactionDayGroup[]>(() => {
       <button
         v-if="financeStore.selectedExpenseTypeId !== 'all'"
         type="button"
-        class="tactile-btn mt-3 min-h-[44px] h-11 px-4 rounded-full bg-[var(--surface-subtle)] md:bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-semibold text-[var(--ink-primary)]"
+        class="tactile-btn mt-3 min-h-[44px] h-11 px-4 rounded-full bg-[var(--card-surface)] border border-[var(--card-border)] text-xs font-semibold text-[var(--ink-primary)]"
         @click="financeStore.selectedExpenseTypeId = 'all'"
       >
         Mostra tutti i movimenti
@@ -102,7 +100,7 @@ const displayedGroups = computed<TransactionDayGroup[]>(() => {
 
     <div v-else class="space-y-4 md:space-y-5">
       <div v-for="group in displayedGroups" :key="group.dateKey" class="space-y-2">
-        <div class="flex items-center justify-between px-1.5 md:px-1">
+        <div class="flex items-center justify-between px-1">
           <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
             {{ group.label }}
           </h3>
@@ -126,7 +124,7 @@ const displayedGroups = computed<TransactionDayGroup[]>(() => {
       <div class="pt-1">
         <button
           type="button"
-          class="tactile-btn min-h-[44px] h-11 w-full rounded-2xl bg-[var(--card-surface)] border border-[var(--card-border)] md:bg-[var(--surface-subtle)] md:border-transparent hover:bg-[#0066FF]/10 text-xs sm:text-sm font-semibold text-[#0066FF] dark:text-[#3B82F6] inline-flex items-center justify-center gap-1.5"
+          class="tactile-btn min-h-[44px] h-11 w-full rounded-2xl bg-[var(--surface-subtle)] hover:bg-[#0066FF]/10 text-xs sm:text-sm font-semibold text-[#0066FF] dark:text-[#3B82F6] inline-flex items-center justify-center gap-1.5"
           @click="uiStore.openAllTransactions(uiStore.activeTab)"
         >
           <span>Visualizza tutto</span>
