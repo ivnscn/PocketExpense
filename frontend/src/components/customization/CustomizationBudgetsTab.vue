@@ -1,5 +1,9 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import {
+  Archive,
+  ArchiveRestore,
+  Check,
   ChevronDown,
   ChevronUp,
   Layers,
@@ -7,12 +11,13 @@ import {
   Plus,
   Trash2,
 } from 'lucide-vue-next';
+import { useMultiSelection } from '@/composables/useMultiSelection';
 import { formatCentsToEUR } from '@/domain/money';
 import { useFinanceStore, type BudgetProgressItem } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
 import { resolveCategoryIcon } from '@/utils/icons';
 
-defineProps<{
+const props = defineProps<{
   items: BudgetProgressItem[];
   canReorder: boolean;
 }>();
@@ -23,6 +28,15 @@ const emit = defineEmits<{
 
 const financeStore = useFinanceStore();
 const uiStore = useUiStore();
+const {
+  isItemSelected,
+  isItemHighlighted,
+  handleItemClick,
+  handleItemContextMenu,
+  requestDeleteConfirmation,
+} = useMultiSelection();
+
+const orderedBudgetIds = computed(() => props.items.map((item) => item.budget.id));
 </script>
 
 <template>
@@ -48,14 +62,37 @@ const uiStore = useUiStore();
       <div
         v-for="(item, idx) in items"
         :key="item.budget.id"
-        class="py-3.5 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        :aria-selected="isItemSelected('budgets', item.budget.id)"
+        :data-selected="isItemSelected('budgets', item.budget.id) || undefined"
+        class="select-none py-3.5 px-2 -mx-2 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all cursor-pointer"
+        :class="
+          isItemHighlighted('budgets', item.budget.id)
+            ? 'bg-[#0066FF]/[0.08] dark:bg-[#3B82F6]/[0.15] ring-[1.5px] ring-inset ring-[#0066FF]/60 dark:ring-[#3B82F6]/70'
+            : 'hover:bg-[var(--surface-subtle)]/50'
+        "
+        @click="
+          handleItemClick(
+            'budgets',
+            item.budget.id,
+            $event,
+            orderedBudgetIds,
+            () => uiStore.openBudgetModal(item.budget.id),
+          )
+        "
+        @contextmenu="handleItemContextMenu('budgets', item.budget.id, $event)"
       >
         <div class="flex items-center gap-3 min-w-0">
           <div
-            class="h-10 w-10 rounded-2xl flex items-center justify-center shrink-0"
+            class="relative h-10 w-10 rounded-2xl flex items-center justify-center shrink-0"
             :style="{ backgroundColor: `${item.displayColor}1A`, color: item.displayColor }"
           >
             <component :is="resolveCategoryIcon(item.displayIcon)" class="h-4.5 w-4.5" />
+            <span
+              v-if="isItemSelected('budgets', item.budget.id)"
+              class="absolute -bottom-0.5 -right-0.5 h-4 w-4 rounded-full bg-[#0066FF] dark:bg-[#3B82F6] text-white ring-2 ring-[var(--card-surface)] flex items-center justify-center shadow-xs"
+            >
+              <Check class="h-2.5 w-2.5 stroke-[3]" />
+            </span>
           </div>
 
           <div class="min-w-0">
@@ -63,6 +100,12 @@ const uiStore = useUiStore();
               <span class="text-sm font-semibold text-[var(--ink-primary)] truncate">{{ item.displayName }}</span>
               <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--surface-subtle)] text-[var(--ink-secondary)]">
                 {{ item.periodLabel }}
+              </span>
+              <span
+                v-if="item.budget.archived"
+                class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--surface-subtle)] text-[var(--ink-muted)]"
+              >
+                Archiviato
               </span>
               <span
                 v-if="item.budget.scope_type === 'multi_category'"
@@ -92,7 +135,7 @@ const uiStore = useUiStore();
           </div>
         </div>
 
-        <div class="flex items-center justify-end gap-1 shrink-0">
+        <div class="flex items-center justify-end gap-1 shrink-0" @click.stop>
           <template v-if="canReorder">
             <button
               type="button"
@@ -116,6 +159,16 @@ const uiStore = useUiStore();
 
           <button
             type="button"
+            :aria-label="item.budget.archived ? 'Ripristina budget' : 'Archivia budget'"
+            class="tactile-btn h-10 w-10 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-secondary)] hover:text-[#0066FF]"
+            @click="financeStore.toggleArchiveBudget(item.budget.id)"
+          >
+            <ArchiveRestore v-if="item.budget.archived" class="h-4 w-4" />
+            <Archive v-else class="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
             aria-label="Modifica budget"
             class="tactile-btn h-10 w-10 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-secondary)] hover:text-[#0066FF]"
             @click="uiStore.openBudgetModal(item.budget.id)"
@@ -127,7 +180,7 @@ const uiStore = useUiStore();
             type="button"
             aria-label="Elimina budget"
             class="tactile-btn h-10 w-10 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center text-[var(--ink-muted)] hover:text-[#E11D48] hover:bg-[#E11D48]/10"
-            @click="financeStore.deleteBudget(item.budget.id)"
+            @click="requestDeleteConfirmation('budgets', [item.budget.id])"
           >
             <Trash2 class="h-4 w-4" />
           </button>

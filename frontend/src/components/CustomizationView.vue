@@ -16,7 +16,7 @@ const uiStore = useUiStore();
 const searchQuery = ref('');
 const categoryDirectionFilter = ref<'all' | 'expense' | 'income' | 'both' | 'archived'>('all');
 const showArchivedTypes = ref(false);
-const budgetScopeFilter = ref<'all' | 'multi_category' | 'expense_type' | 'rollover'>('all');
+const budgetScopeFilter = ref<'all' | 'multi_category' | 'expense_type' | 'rollover' | 'archived'>('all');
 
 const isEditorOpen = ref(false);
 const editorKind = ref<EditorEntityKind>('category');
@@ -51,7 +51,11 @@ const filteredTransactionTypes = computed(() => {
 
 const filteredBudgets = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
-  return financeStore.budgetProgressList.filter((item) => {
+  const source =
+    budgetScopeFilter.value === 'archived'
+      ? financeStore.archivedBudgetProgressList
+      : financeStore.budgetProgressList;
+  return source.filter((item) => {
     if (budgetScopeFilter.value === 'multi_category' && item.budget.scope_type !== 'multi_category') return false;
     if (budgetScopeFilter.value === 'expense_type' && item.budget.scope_type !== 'expense_type') return false;
     if (budgetScopeFilter.value === 'rollover' && !item.budget.rollover_unused) return false;
@@ -219,7 +223,7 @@ const createButtonLabel = computed(() => {
 
         <div v-else class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           <button
-            v-for="bf in [{ id: 'all', label: 'Tutti' }, { id: 'multi_category', label: 'Multi-categoria' }, { id: 'expense_type', label: 'Per tipo spesa' }, { id: 'rollover', label: 'Con rollover' }] as const"
+            v-for="bf in [{ id: 'all', label: 'Tutti' }, { id: 'multi_category', label: 'Multi-categoria' }, { id: 'expense_type', label: 'Per tipo spesa' }, { id: 'rollover', label: 'Con rollover' }, { id: 'archived', label: 'Archiviati' }] as const"
             :key="bf.id"
             type="button"
             class="tactile-btn h-9 px-3 rounded-full text-xs font-semibold shrink-0 transition-colors"

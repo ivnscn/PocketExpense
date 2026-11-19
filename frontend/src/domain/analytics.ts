@@ -228,3 +228,39 @@ export function buildGroupedTransactionsPure(
   }
   return Array.from(groups.values()).sort((a, b) => b.dateKey.localeCompare(a.dateKey));
 }
+
+export interface SelectedTransactionsSummary {
+  netCents: number;
+  volumeCents: number;
+  displayCents: number;
+  isPositive: boolean;
+  isVolumeOnly: boolean;
+}
+
+export function computeSelectedTransactionsTotalPure(
+  txs: Transaction[],
+  selectedScope: AccountScope,
+): SelectedTransactionsSummary {
+  let netCents = 0;
+  let volumeCents = 0;
+
+  for (const tx of txs) {
+    const amt = Math.trunc(tx.amount);
+    volumeCents += amt;
+    if (tx.type === 'income') netCents += amt;
+    else if (tx.type === 'expense') netCents -= amt;
+    else if (tx.type === 'transfer' && !isScopeAll(selectedScope)) {
+      const fromIn = isAccountInScope(selectedScope, tx.account);
+      const toIn = isAccountInScope(selectedScope, tx.to_account);
+      if (toIn && !fromIn) netCents += amt;
+      else if (fromIn && !toIn) netCents -= amt;
+    }
+  }
+
+  const isVolumeOnly =
+    txs.length > 0 && netCents === 0 && txs.every((tx) => tx.type === 'transfer');
+  const displayCents = isVolumeOnly ? volumeCents : netCents;
+  const isPositive = !isVolumeOnly && netCents > 0;
+
+  return { netCents, volumeCents, displayCents, isPositive, isVolumeOnly };
+}

@@ -1,4 +1,4 @@
-import { computed, onMounted, onUnmounted } from 'vue';
+import { computed, onMounted, onUnmounted, watch } from 'vue';
 import {
   BarChart3,
   Home,
@@ -7,6 +7,7 @@ import {
   Repeat,
   Target,
 } from 'lucide-vue-next';
+import { useMultiSelection } from '@/composables/useMultiSelection';
 import { useAuthStore } from '@/stores/auth';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore, type NavTab } from '@/stores/ui';
@@ -30,6 +31,21 @@ export function useKeyboardShortcuts() {
   const authStore = useAuthStore();
   const financeStore = useFinanceStore();
   const uiStore = useUiStore();
+  const multiSelection = useMultiSelection();
+
+  watch(
+    () => uiStore.activeTab,
+    () => {
+      multiSelection.clearSelection();
+    },
+  );
+
+  watch(
+    () => uiStore.selectedAccountId,
+    () => {
+      multiSelection.closeContextMenu();
+    },
+  );
 
   const isOffline = computed(
     () => !financeStore.syncStatus.isOnline || financeStore.syncStatus.state === 'offline',
@@ -59,7 +75,25 @@ export function useKeyboardShortcuts() {
     if (!authStore.isAuthenticated || e.defaultPrevented) return;
 
     if (e.key === 'Escape') {
-      uiStore.closeAllModals();
+      if (multiSelection.contextMenu.value?.open) {
+        e.preventDefault();
+        multiSelection.closeContextMenu();
+        return;
+      }
+      if (multiSelection.confirmDeleteState.value) {
+        e.preventDefault();
+        multiSelection.cancelDeleteConfirmation();
+        return;
+      }
+      if (uiStore.hasAnyOpenModal) {
+        e.preventDefault();
+        uiStore.closeAllModals();
+        return;
+      }
+      if (multiSelection.hasSelection.value) {
+        e.preventDefault();
+        multiSelection.clearSelection();
+      }
       return;
     }
 

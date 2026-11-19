@@ -47,6 +47,10 @@ const displayedGroups = computed<TransactionDayGroup[]>(() => {
   }
   return sliced;
 });
+
+const orderedDisplayedIds = computed(() =>
+  displayedGroups.value.flatMap((group) => group.items.map((tx) => tx.id)),
+);
 </script>
 
 <template>
@@ -117,7 +121,12 @@ const displayedGroups = computed<TransactionDayGroup[]>(() => {
           tag="div"
           class="rounded-2xl bg-[var(--card-surface)] border border-[var(--card-border)] px-3.5 py-0.5 md:bg-transparent md:border-0 md:rounded-none md:px-0 md:py-0 divide-y divide-[var(--card-border)]"
         >
-          <TransactionRowItem v-for="tx in group.items" :key="tx.id" :tx="tx" />
+          <TransactionRowItem
+            v-for="tx in group.items"
+            :key="tx.id"
+            :tx="tx"
+            :ordered-ids="orderedDisplayedIds"
+          />
         </TransitionGroup>
       </div>
 

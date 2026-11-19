@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { ArrowLeftRight, Paperclip, Repeat, Trash2, X } from 'lucide-vue-next';
+import { ArrowLeftRight, Paperclip, Pencil, Repeat, Trash2, X } from 'lucide-vue-next';
 import GlassModal from '@/components/ui/GlassModal.vue';
 import { formatCentsToEUR, formatForeignCents } from '@/domain/money';
 import { useFinanceStore } from '@/stores/finance';
@@ -252,6 +252,15 @@ async function handleDelete(): Promise<void> {
       </div>
 
       <div class="space-y-2.5 pt-1">
+        <button
+          type="button"
+          class="tactile-btn h-11 w-full rounded-2xl bg-[var(--surface-subtle)] hover:bg-[#0066FF]/10 text-[var(--ink-primary)] hover:text-[#0066FF] dark:hover:text-[#3B82F6] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2"
+          @click="uiStore.openEditTransaction(tx.id)"
+        >
+          <Pencil class="h-4 w-4" />
+          Modifica transazione
+        </button>
+
         <button
           v-if="tx.receipt"
           type="button"

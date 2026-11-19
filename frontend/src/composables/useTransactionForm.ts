@@ -1,7 +1,12 @@
 import { computed, ref, watch } from 'vue';
 import { type GlassSelectOption } from '@/components/ui/GlassSelect.vue';
-import { formatCentsToEUR, parseCurrencyInputToCents } from '@/domain/money';
-import { todayLocalYmd } from '@/domain/recurrence';
+import { buildHierarchicalAccountOptions } from '@/composables/useHeroAccountOptions';
+import {
+  formatCentsToEUR,
+  formatCentsToInputString,
+  parseCurrencyInputToCents,
+} from '@/domain/money';
+import { todayLocalYmd, toLocalDateKey } from '@/domain/recurrence';
 import { useFinanceStore } from '@/stores/finance';
 import { useUiStore } from '@/stores/ui';
 import type { TransactionType } from '@/types/models';
@@ -25,6 +30,12 @@ export function useTransactionForm(onDesktopOpen?: () => void) {
   const errorMsg = ref<string | null>(null);
   const isSaving = ref(false);
 
+  const editingTransaction = computed(() =>
+    uiStore.editingTransactionId
+      ? financeStore.transactions.find((t) => t.id === uiStore.editingTransactionId) ?? null
+      : null,
+  );
+
   const availableCategories = computed(() => {
     const target = txType.value === 'income' ? 'income' : 'expense';
     return financeStore.activeCategories
@@ -42,57 +53,12 @@ export function useTransactionForm(onDesktopOpen?: () => void) {
     );
   });
 
-  function buildHierarchicalAccountOptions(
-    excludeId?: string,
-    includeGroup = true,
-  ): GlassSelectOption[] {
-    const sortedRoots = [...financeStore.rootActiveAccounts].sort(
-      (a, b) =>
-        (financeStore.isAccountIncludedInNetWorth(a) ? 0 : 1) -
-        (financeStore.isAccountIncludedInNetWorth(b) ? 0 : 1),
-    );
-    const list: GlassSelectOption[] = [];
-    for (const root of sortedRoots) {
-      const group = includeGroup
-        ? financeStore.isAccountIncludedInNetWorth(root)
-          ? 'Nel patrimonio'
-          : 'Esclusi dal patrimonio'
-        : undefined;
-      if (root.id !== excludeId) {
-        const rootType = financeStore.resolveAccountType(root);
-        list.push({
-          value: root.id,
-          label: root.name,
-          icon: resolveCategoryIcon(root.icon || rootType?.icon || 'landmark'),
-          colorDot: root.color || rootType?.color || '#0066FF',
-          badge: formatCentsToEUR(financeStore.accountBalancesCents.get(root.id) ?? 0),
-          group,
-        });
-      }
-      for (const child of financeStore.childrenByParentId.get(root.id) ?? []) {
-        if (child.id === excludeId) continue;
-        const childType = financeStore.resolveAccountType(child);
-        list.push({
-          value: child.id,
-          label: child.name,
-          subtitle: `Pocket di ${root.name}`,
-          indent: root.id !== excludeId,
-          icon: resolveCategoryIcon(child.icon || childType?.icon || 'piggy-bank'),
-          colorDot: child.color || childType?.color || '#059669',
-          badge: formatCentsToEUR(financeStore.accountBalancesCents.get(child.id) ?? 0),
-          group,
-        });
-      }
-    }
-    return list;
-  }
-
   const accountOptions = computed<GlassSelectOption[]>(() =>
-    buildHierarchicalAccountOptions(undefined, true),
+    buildHierarchicalAccountOptions(financeStore, undefined, true),
   );
 
   const toAccountOptions = computed<GlassSelectOption[]>(() =>
-    buildHierarchicalAccountOptions(accountId.value, false),
+    buildHierarchicalAccountOptions(financeStore, accountId.value, false),
   );
 
   const categoryOptions = computed<GlassSelectOption[]>(() =>
@@ -135,6 +101,27 @@ export function useTransactionForm(onDesktopOpen?: () => void) {
   });
 
   function resetForm(): void {
+    const existing = editingTransaction.value;
+    if (existing) {
+      txType.value = existing.type;
+      accountId.value = existing.account || financeStore.activeAccounts[0]?.id || '';
+      toAccountId.value =
+        existing.to_account ||
+        financeStore.activeAccounts.find((a) => a.id !== accountId.value)?.id ||
+        accountId.value;
+      categoryId.value = existing.category || availableCategories.value[0]?.id || '';
+      expenseTypeId.value = existing.expense_type || '';
+      note.value = existing.note || '';
+      dateStr.value = toLocalDateKey(existing.date) || todayLocalYmd();
+      const amountStr = formatCentsToInputString(existing.amount);
+      desktopExpr.value = amountStr;
+      keypadRaw.value = amountStr.endsWith(',00') ? amountStr.slice(0, -3) : amountStr;
+      receiptBlob.value = undefined;
+      receiptFileName.value = existing.receipt || '';
+      errorMsg.value = null;
+      return;
+    }
+
     txType.value = uiStore.quickTxInitialType;
     const preferredAccount =
       uiStore.quickTxFromAccountId && financeStore.accountById.has(uiStore.quickTxFromAccountId)
@@ -241,13 +228,17 @@ export function useTransactionForm(onDesktopOpen?: () => void) {
 
     isSaving.value = true;
     try {
+      const existing = editingTransaction.value;
       const todayStr = todayLocalYmd();
-      const dateIso =
-        dateStr.value && dateStr.value !== todayStr
+      const dateIso = existing
+        ? dateStr.value && dateStr.value !== toLocalDateKey(existing.date)
+          ? new Date(`${dateStr.value}T12:00:00`).toISOString()
+          : existing.date
+        : dateStr.value && dateStr.value !== todayStr
           ? new Date(`${dateStr.value}T12:00:00`).toISOString()
           : new Date().toISOString();
 
-      await financeStore.createTransaction({
+      const payload = {
         account: accountId.value,
         to_account: txType.value === 'transfer' ? toAccountId.value : '',
         category: txType.value === 'transfer' ? '' : categoryId.value,
@@ -259,7 +250,13 @@ export function useTransactionForm(onDesktopOpen?: () => void) {
         note: note.value,
         receiptBlob: receiptBlob.value,
         receiptFileName: receiptFileName.value,
-      });
+      };
+
+      if (existing) {
+        await financeStore.updateTransaction(existing.id, payload);
+      } else {
+        await financeStore.createTransaction(payload);
+      }
       uiStore.closeQuickTransaction();
     } catch (err) {
       errorMsg.value = err instanceof Error ? err.message : 'Errore nel salvataggio.';
@@ -269,6 +266,7 @@ export function useTransactionForm(onDesktopOpen?: () => void) {
   }
 
   return {
+    editingTransaction,
     txType, accountId, toAccountId, categoryId, expenseTypeId, note, dateStr,
     receiptBlob, receiptFileName, desktopExpr, errorMsg, isSaving,
     availableCategories, availableExpenseTypes, accountOptions, toAccountOptions,

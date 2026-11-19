@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { ArrowLeft, Plus, RotateCcw, Search, X } from 'lucide-vue-next';
 import TransactionRowItem from '@/components/transactions/TransactionRowItem.vue';
 import GlassSelect from '@/components/ui/GlassSelect.vue';
@@ -26,6 +27,10 @@ const {
   hasActiveFilters,
   resetFilters,
 } = useTransactionFilters();
+
+const orderedMatchingIds = computed(() =>
+  groupedResults.value.flatMap((group) => group.items.map((tx) => tx.id)),
+);
 </script>
 
 <template>
@@ -208,7 +213,12 @@ const {
           tag="div"
           class="fintech-card rounded-2xl px-3.5 sm:px-5 py-0.5 divide-y divide-[var(--card-border)]"
         >
-          <TransactionRowItem v-for="tx in group.items" :key="tx.id" :tx="tx" />
+          <TransactionRowItem
+            v-for="tx in group.items"
+            :key="tx.id"
+            :tx="tx"
+            :ordered-ids="orderedMatchingIds"
+          />
         </TransitionGroup>
       </div>
     </div>
